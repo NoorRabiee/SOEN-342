@@ -8,7 +8,7 @@ import java.util.Set;
 
 public abstract class HealthcareProfessional {
     private static int nextId = 1;
-    private final int id = nextId++;
+    private int id = nextId++;
     private final String firstName;
     private final String lastName;
     private final String title;
@@ -28,6 +28,14 @@ public abstract class HealthcareProfessional {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public String getFirstName() {

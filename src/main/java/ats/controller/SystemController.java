@@ -4,13 +4,16 @@ import ats.catalog.*;
 import ats.domain.*;
 import ats.export.AppointmentICalExporter;
 import ats.export.ICal4jGateway;
+import ats.persistence.*;
 import ats.util.TextUtil;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Handles the system operations from the SSDs (GRASP controller)
@@ -36,8 +39,53 @@ public class SystemController {
     // The staff member using the console (CO1: Appointment linked to the staff who made the request)
     private final AdministrativeStaff currentStaff = new AdministrativeStaff("Front Desk");
 
-    public SystemController() {
+    // Persistence (Data Mapper pattern)
+    private final Database db;
+    private final MedicalSpecialtyMapper specialtyMapper;
+    private final ClinicLocationMapper locationMapper;
+    private final HealthcareProfessionalMapper professionalMapper;
+    private final ScheduleMapper scheduleMapper;
+    private final AvailabilityMapper availabilityMapper;
+    private final PatientMapper patientMapper;
+
+    public SystemController(Database db) {
+        this.db = db;
+        this.specialtyMapper = new MedicalSpecialtyMapper(db);
+        this.locationMapper = new ClinicLocationMapper(db);
+        this.professionalMapper = new HealthcareProfessionalMapper(db);
+        this.scheduleMapper = new ScheduleMapper(db);
+        this.availabilityMapper = new AvailabilityMapper(db);
+        this.patientMapper = new PatientMapper(db);
+        loadFromDatabase();
         seedReferenceData();
+    }
+
+    /** Fills the catalogs with what was saved in the database (in foreign-key order). */
+    private void loadFromDatabase() {
+        Map<Integer, MedicalSpecialty> specialtiesById = new HashMap<>();
+        for (MedicalSpecialty s : specialtyMapper.findAll()) {
+            specialties.add(s);
+            specialtiesById.put(s.getId(), s);
+        }
+        Map<Integer, ClinicLocation> locationsById = new HashMap<>();
+        for (ClinicLocation l : locationMapper.findAll()) {
+            locations.add(l);
+            locationsById.put(l.getId(), l);
+        }
+        Map<Integer, HealthcareProfessional> professionalsById = new HashMap<>();
+        for (HealthcareProfessional hp : professionalMapper.findAll(specialtiesById, locationsById)) {
+            professionals.add(hp);
+            professionalsById.put(hp.getId(), hp);
+        }
+        Map<Integer, Schedule> schedulesById = new HashMap<>();
+        for (Schedule s : scheduleMapper.findAll(professionalsById)) {
+            schedules.register(s);
+            schedulesById.put(s.getId(), s);
+        }
+        availabilityMapper.loadInto(schedulesById);
+        for (Patient p : patientMapper.findAll()) {
+            patients.add(p);
+        }
     }
 
     /**
@@ -45,8 +93,18 @@ public class SystemController {
      * Resources are "a list of predefined resources" (Iteration II).
      */
     private void seedReferenceData() {
-        locations.add(new ClinicLocation("Clinique Centre-Ville", "1000 Rue Sainte-Catherine O, Montreal"));
-        locations.add(new ClinicLocation("Clinique Laval", "1600 Boul. Le Corbusier, Laval"));
+        if (locations.getAll().isEmpty()) { // first run: empty database
+            ClinicLocation main = locations.add(
+                    new ClinicLocation("Clinique Centre-Ville", "1000 Rue Sainte-Catherine O, Montreal"));
+            ClinicLocation laval = locations.add(
+                    new ClinicLocation("Clinique Laval", "1600 Boul. Le Corbusier, Laval"));
+            db.inTransaction(() -> {
+                locationMapper.insert(main);
+                locationMapper.insert(laval);
+            });
+        }
+
+        // TODO (Part B, B5): save services and resources too, and only seed them when their tables are empty
 
         Resource room1 = resources.add(new Room("Exam Room 1"));
         Resource room2 = resources.add(new Room("Procedure Room"));
@@ -72,20 +130,35 @@ public class SystemController {
         MedicalSpecialty specialty = (specialtyName == null || specialtyName.trim().isEmpty())
                 ? null
                 : specialties.getOrCreate(specialtyName);
-        HealthcareProfessional hp = professionals.findByFullName(first, last);
-        if (hp == null) {
-            hp = professionals.create(first, last, title, specialty);
-            schedules.register(hp.getSchedule());
-            // the CSV has no location column: new professionals practise at the main clinic
-            hp.addLocation(locations.getAll().get(0));
-        } else {
-            hp.addSpecialty(specialty);
+        HealthcareProfessional existing = professionals.findByFullName(first, last);
+        if (existing != null) {
+            existing.addSpecialty(specialty);
+            db.inTransaction(() -> {
+                if (specialty != null) {
+                    specialtyMapper.insert(specialty);
+                }
+                professionalMapper.saveLinks(existing);
+            });
+            return existing;
         }
+        HealthcareProfessional hp = professionals.create(first, last, title, specialty);
+        schedules.register(hp.getSchedule());
+        // the CSV has no location column: new professionals practise at the main clinic
+        hp.addLocation(locations.getAll().get(0));
+        db.inTransaction(() -> {
+            if (specialty != null) {
+                specialtyMapper.insert(specialty);
+            }
+            professionalMapper.insert(hp);
+            scheduleMapper.insert(hp.getSchedule());
+        });
         return hp;
     }
 
     public Patient registerPatient(String first, String last, String insuranceNum, LocalDate dob, String phone) {
-        return patients.add(new Patient(first, last, insuranceNum, dob, phone));
+        Patient p = patients.add(new Patient(first, last, insuranceNum, dob, phone));
+        patientMapper.insert(p);
+        return p;
     }
 
     // Make Availability
@@ -127,6 +200,7 @@ public class SystemController {
                 }
             }
         }
+        availabilityMapper.insertAll(hp.getSchedule().getAvailabilities());
         return result;
     }
 
@@ -342,6 +416,7 @@ public class SystemController {
                 created++;
             }
         }
+        availabilityMapper.insertAll(selectedSchedule.getAvailabilities());
         dates = null;
         slots = null;
         return created;
@@ -399,7 +474,9 @@ public class SystemController {
     // CSV
 
     public BatchResult importAvailability(Path file) throws IOException {
-        return importer.importFrom(file, this);
+        BatchResult result = importer.importFrom(file, this);
+        availabilityMapper.insertAll(schedules.getAllAvailabilities());
+        return result;
     }
 
     public int exportAvailability(Path file) throws IOException {

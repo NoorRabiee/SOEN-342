@@ -56,6 +56,11 @@ public class HealthcareProfessionalCatalog {
         return out;
     }
 
+    /** Adds a professional loaded from the database. */
+    public void add(HealthcareProfessional hp) {
+        byName.put(key(hp.getFirstName(), hp.getLastName()), hp);
+    }
+
     // hp := find(professionalId)
     public HealthcareProfessional find(int professionalId) {
         for (HealthcareProfessional hp : byName.values()) {

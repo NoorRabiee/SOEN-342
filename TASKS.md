@@ -1,6 +1,6 @@
 # Iteration III – Coding Task Split
 
-Due: **Wednesday, December 2nd, 2026, 23:59**. Tag the final commit with `git tag iteration-3`.
+Due: **Wednesday, December 2nd, 2026, 23:59**. Tag the final commit with `git tag iteration-iii`.
 
 **How the split works:** Part A is done **first and completely**, without waiting on anyone.
 Part B starts after Part A is pushed, and builds on top of it. Nothing in Part A depends on Part B.
@@ -38,7 +38,7 @@ requestAppointment / confirmAppointment and registerArrival.
 | B4 | Finalize, Clinical Record access, Reschedule | `finalizeAppointment(appointmentId, additionalNotes)` → COMPLETED (needs a Consultation). `viewClinicalRecord(patientId)`, which returns "Access denied – insufficient role" for staff. Reschedule Appointment (old slot freed, new slot occupied). Console menus. | CO13, Register Arrival failure SSD | 2 |
 | B5 | Persistence part 2: mappers | Using A5's base `Mapper` and `Database`: mappers for `Appointment` (+ `Appointment_Resources`), `Referral`, `Resource` (single-table on `type`), `MedicalService` (+ `Service_Resources`), `AdministrativeStaff`, `Consultation`, `ClinicalRecord`, `WaitlistEntry`, `AccessLog`. Save on every create/update. | System Data Model | 3 |
 | B6 | Seed data | CSV import for the "Booked Appointments" and "Waiting List" sample tables from p02, plus seed clinic locations, services and resources so the demo has data. Add sample CSV files to `data/`. | p02 sample CSVs | 2 |
-| B7 | Final tag | Add the Part B menus to the README walkthrough, then the final `git tag iteration-3`. | – | 0 |
+| B7 | Final tag | Add the Part B menus to the README walkthrough, then the final `git tag iteration-iii`. | – | 0 |
 | | | | **Total** | **15** |
 
 ---
@@ -50,6 +50,15 @@ requestAppointment / confirmAppointment and registerArrival.
 - `Appointment.cancel()` sets CANCELLED and frees the Availability (B3 Cancel Appointment can call it).
 - `Referral` is created PENDING with `accept()` / `reject()`. Menu 8 "Record referral" creates an ACCEPTED referral received by the clinic; B2's `issueReferral` creates PENDING ones.
 - `SystemController` seeds the clinic locations, services and resources in `seedReferenceData()`. CSV-imported professionals practise at location 1.
+
+**Persistence (for B5), in `ats.persistence`:**
+- `Database` already creates **all** tables (see `SCHEMA`). Don't create tables in your mappers.
+- New mappers extend `Mapper<T>`: implement `insert(T)` and use the `execute(sql, params...)` / `query(sql, rowReader, params...)` helpers. `PatientMapper` is the simplest example to copy.
+- Ids must survive a restart: give the class a non-final `id` and a `restoreId(int)` method (copy it from `Patient`), and call it when loading.
+- Loading happens in `SystemController.loadFromDatabase()`, in foreign-key order. Add your mappers at the end (after patients).
+- Saving: call the mapper right after the change in `SystemController` (see `registerPatient`). Wrap several inserts in `db.inTransaction(() -> { ... })`.
+- Services, resources and the "Front Desk" staff are still re-created in memory on every start (see the TODO in `seedReferenceData()`). Save them, and only seed when their tables are empty.
+- Loading an `Appointment` needs a way to rebuild it without the booking checks (it may be CANCELLED or COMPLETED). For example, add a second constructor that takes the status and only re-occupies the Availability when the appointment is not cancelled.
 
 - Part A leaves Part B a working base: everything compiles, the database exists with all tables, and `Referral` and `Resource` are ready to use.
 - If a method name or class ends up different from the class diagram / interaction diagrams, update the diagram too

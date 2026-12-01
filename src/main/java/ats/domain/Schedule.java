@@ -7,11 +7,26 @@ import java.util.Collections;
 import java.util.List;
 
 public class Schedule {
+    private static int nextId = 1;
+
+    private int id = nextId++;
     private final HealthcareProfessional professional;
     private final List<Availability> availabilities = new ArrayList<>();
 
     public Schedule(HealthcareProfessional professional) {
         this.professional = professional;
+    }
+
+    public int getId() {
+        return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public HealthcareProfessional getProfessional() {

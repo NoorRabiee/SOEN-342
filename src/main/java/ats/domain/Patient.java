@@ -6,7 +6,7 @@ import java.time.LocalDate;
 public class Patient {
     private static int nextId = 1;
 
-    private final int id;
+    private int id;
     private final String firstName;
     private final String lastName;
     private final String insuranceNum; // optional (RAMQ number)
@@ -27,6 +27,14 @@ public class Patient {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public String getFirstName() {

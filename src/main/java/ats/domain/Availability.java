@@ -6,7 +6,7 @@ import java.time.LocalTime;
 public class Availability implements Comparable<Availability> {
     private static int nextId = 1;
 
-    private final int id = nextId++;
+    private int id = nextId++;
     private final Schedule schedule;
     private final LocalDate date;
     private final LocalTime start;
@@ -26,6 +26,14 @@ public class Availability implements Comparable<Availability> {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public Schedule getSchedule() {

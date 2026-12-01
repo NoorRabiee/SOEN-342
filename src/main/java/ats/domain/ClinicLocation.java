@@ -5,7 +5,7 @@ import ats.util.TextUtil;
 public class ClinicLocation {
     private static int nextId = 1;
 
-    private final int id = nextId++;
+    private int id = nextId++;
     private final String name;
     private final String address;
 
@@ -19,6 +19,14 @@ public class ClinicLocation {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public String getName() {

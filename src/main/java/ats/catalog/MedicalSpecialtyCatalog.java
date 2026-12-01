@@ -21,6 +21,11 @@ public class MedicalSpecialtyCatalog {
         return s;
     }
 
+    /** Adds a specialty loaded from the database. */
+    public void add(MedicalSpecialty specialty) {
+        byName.put(TextUtil.normalize(specialty.getName()), specialty);
+    }
+
     public List<MedicalSpecialty> getAll() {
         return new ArrayList<>(byName.values());
     }
