@@ -1,4 +1,4 @@
-package main.java.ats.domain;
+package ats.domain;
 
 import java.time.LocalDate;
 import java.util.ArrayList;

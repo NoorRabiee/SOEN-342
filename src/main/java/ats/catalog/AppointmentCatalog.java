@@ -1,6 +1,6 @@
-package main.java.ats.catalog;
+package ats.catalog;
 
-import main.java.ats.domain.Appointment;
+import ats.domain.Appointment;
 
 import java.util.ArrayList;
 import java.util.List;

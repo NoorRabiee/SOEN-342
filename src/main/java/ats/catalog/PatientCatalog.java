@@ -1,7 +1,7 @@
-package main.java.ats.catalog;
+package ats.catalog;
 
-import main.java.ats.domain.Patient;
-import main.java.ats.util.TextUtil;
+import ats.domain.Patient;
+import ats.util.TextUtil;
 
 import java.time.LocalDate;
 import java.util.ArrayList;

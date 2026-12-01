@@ -1,13 +1,13 @@
-package main.java.ats;
+package ats;
 
-import main.java.ats.controller.SystemController;
-import main.java.ats.ui.Console;
+import ats.controller.SystemController;
+import ats.ui.Console;
 
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
 
-public class main {
+public class Main {
     public static void main(String[] args) {
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
 

@@ -1,4 +1,4 @@
-package main.java.ats.domain;
+package ats.domain;
 
 public class Nurse extends HealthcareProfessional {
     public Nurse(String firstName, String lastName, String title) {

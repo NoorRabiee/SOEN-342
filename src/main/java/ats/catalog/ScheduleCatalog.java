@@ -1,9 +1,9 @@
-package main.java.ats.catalog;
+package ats.catalog;
 
-import main.java.ats.domain.Availability;
-import main.java.ats.domain.HealthcareProfessional;
-import main.java.ats.domain.Schedule;
-import main.java.ats.util.TextUtil;
+import ats.domain.Availability;
+import ats.domain.HealthcareProfessional;
+import ats.domain.Schedule;
+import ats.util.TextUtil;
 
 import java.time.LocalDate;
 import java.util.ArrayList;

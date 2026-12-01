@@ -1,7 +1,7 @@
-package main.java.ats.controller;
+package ats.controller;
 
-import main.java.ats.catalog.ScheduleCatalog;
-import main.java.ats.domain.Availability;
+import ats.catalog.ScheduleCatalog;
+import ats.domain.Availability;
 
 import java.io.BufferedWriter;
 import java.io.IOException;

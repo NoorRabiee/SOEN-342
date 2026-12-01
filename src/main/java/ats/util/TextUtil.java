@@ -1,4 +1,4 @@
-package main.java.ats.util;
+package ats.util;
 
 import java.text.Normalizer;
 

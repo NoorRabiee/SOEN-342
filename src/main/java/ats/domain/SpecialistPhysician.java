@@ -1,4 +1,4 @@
-package main.java.ats.domain;
+package ats.domain;
 
 public class SpecialistPhysician extends HealthcareProfessional {
     public SpecialistPhysician(String firstName, String lastName, String title) {

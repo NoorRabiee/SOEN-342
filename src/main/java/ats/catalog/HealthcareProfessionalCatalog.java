@@ -1,11 +1,11 @@
-package main.java.ats.catalog;
+package ats.catalog;
 
-import main.java.ats.domain.HealthcareProfessional;
-import main.java.ats.domain.FamilyPhysician;
-import main.java.ats.domain.SpecialistPhysician;
-import main.java.ats.domain.Nurse;
-import main.java.ats.domain.MedicalSpecialty;
-import main.java.ats.util.TextUtil;
+import ats.domain.HealthcareProfessional;
+import ats.domain.FamilyPhysician;
+import ats.domain.SpecialistPhysician;
+import ats.domain.Nurse;
+import ats.domain.MedicalSpecialty;
+import ats.util.TextUtil;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

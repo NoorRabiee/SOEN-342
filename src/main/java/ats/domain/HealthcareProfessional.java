@@ -1,6 +1,6 @@
-package main.java.ats.domain;
+package ats.domain;
 
-import main.java.ats.util.TextUtil;
+import ats.util.TextUtil;
 
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -13,6 +13,8 @@ public abstract class HealthcareProfessional {
     private final String lastName;
     private final String title;
     private final Set<MedicalSpecialty> specialties = new LinkedHashSet<>();
+    // Domain model: HealthcareProfessional "practises at" 1..* ClinicLocation
+    private final Set<ClinicLocation> locations = new LinkedHashSet<>();
     private Schedule schedule;
 
     protected HealthcareProfessional(String firstName, String lastName, String title) {
@@ -94,6 +96,21 @@ public abstract class HealthcareProfessional {
             }
         }
         return false;
+    }
+
+    public void addLocation(ClinicLocation location) {
+        if (location != null) {
+            locations.add(location);
+        }
+    }
+
+    public Set<ClinicLocation> getLocations() {
+        return Collections.unmodifiableSet(locations);
+    }
+
+    /** CO1 precondition: the professional practises at the selected location. */
+    public boolean practisesAt(ClinicLocation location) {
+        return locations.contains(location);
     }
 
     public abstract String getRoleName();

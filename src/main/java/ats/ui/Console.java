@@ -1,8 +1,8 @@
-package main.java.ats.ui;
+package ats.ui;
 
-import main.java.ats.controller.BatchResult;
-import main.java.ats.controller.SystemController;
-import main.java.ats.domain.*;
+import ats.controller.BatchResult;
+import ats.controller.SystemController;
+import ats.domain.*;
 
 import java.io.PrintStream;
 import java.nio.file.Paths;
@@ -93,10 +93,14 @@ public class Console {
         }
         LocalTime start = LocalTime.parse(ask("Start time (HH:MM)"));
         LocalTime end = LocalTime.parse(ask("End time (HH:MM)"));
-        out.println("Preview: " + controller.defineAvailability(from, to, pattern, start, end));
+        int slotDuration = askInt("Slot duration (minutes)");
+        List<String> preview = controller.defineAvailability(from, to, pattern, start, end, slotDuration);
+        out.println("Preview (" + preview.size() + " slots):");
+        for (String line : preview) {
+            out.println("  " + line);
+        }
         if (ask("Confirm? (y/n)").equals("y")) {
-            controller.confirmAvailability();
-            out.println("Availability created");
+            out.println(controller.confirmAvailability() + " availability slots created");
         }
     }
 

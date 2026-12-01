@@ -1,4 +1,4 @@
-package main.java.ats.controller;
+package ats.controller;
 
 import java.util.ArrayList;
 import java.util.List;

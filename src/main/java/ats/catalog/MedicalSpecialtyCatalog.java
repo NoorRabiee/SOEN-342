@@ -1,7 +1,7 @@
-package main.java.ats.catalog;
+package ats.catalog;
 
-import main.java.ats.domain.MedicalSpecialty;
-import main.java.ats.util.TextUtil;
+import ats.domain.MedicalSpecialty;
+import ats.util.TextUtil;
 
 import java.util.ArrayList;
 import java.util.List;

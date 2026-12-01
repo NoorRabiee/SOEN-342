@@ -1,7 +1,7 @@
-package main.java.ats.controller;
+package ats.controller;
 
-import main.java.ats.catalog.*;
-import main.java.ats.domain.*;
+import ats.catalog.*;
+import ats.domain.*;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -21,6 +21,10 @@ public class SystemController {
     private final PatientCatalog patients = new PatientCatalog();
     private final ScheduleCatalog schedules = new ScheduleCatalog();
     private final AppointmentCatalog appointments = new AppointmentCatalog();
+    private final ClinicLocationCatalog locations = new ClinicLocationCatalog();
+    private final MedicalServiceCatalog services = new MedicalServiceCatalog();
+    private final ResourceCatalog resources = new ResourceCatalog();
+    private final ReferralCatalog referrals = new ReferralCatalog();
 
     private final AvailabilityCsvImporter importer = new AvailabilityCsvImporter();
     private final AvailabilityCsvExporter exporter = new AvailabilityCsvExporter();
@@ -133,8 +137,7 @@ public class SystemController {
     // Make Availability: selectProfessional -> defineAvailability -> confirmAvailability
     private Schedule selectedSchedule;
     private List<LocalDate> dates;
-    private LocalTime startTime;
-    private LocalTime endTime;
+    private List<TimeSlot> slots;
 
     public Schedule selectProfessional(int professionalId) {
         HealthcareProfessional hp = professionals.find(professionalId);
@@ -145,24 +148,51 @@ public class SystemController {
         return selectedSchedule;
     }
 
-    public List<LocalDate> defineAvailability(LocalDate startDate, LocalDate endDate,
-            RepetitionPattern repetitionPattern, LocalTime startTime, LocalTime endTime) {
+    // Returns the preview: one line per generated slot ("2026-11-02 09:00-09:30")
+    public List<String> defineAvailability(LocalDate startDate, LocalDate endDate,
+            RepetitionPattern repetitionPattern, LocalTime startTime, LocalTime endTime, int slotDuration) {
+        if (selectedSchedule == null) {
+            throw new IllegalStateException("Select a professional first");
+        }
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("Invalid date, time or slot duration");
+        }
         RecurrenceRule rule = new RecurrenceRule(startDate, endDate, repetitionPattern);
-        dates = rule.generateDates();
-        for (LocalDate date : dates) {
-            if (selectedSchedule.overlaps(date, startTime, endTime)) {
-                throw new IllegalStateException("Overlapping availability");
+        List<LocalDate> newDates = rule.generateDates();
+        List<TimeSlot> newSlots = TimeSlot.split(startTime, endTime, slotDuration);
+        if (newDates.isEmpty() || newSlots.isEmpty()) {
+            throw new IllegalStateException("No time slots generated");
+        }
+        // All slots are validated before any is created
+        List<String> preview = new java.util.ArrayList<>();
+        for (LocalDate date : newDates) {
+            for (TimeSlot slot : newSlots) {
+                if (selectedSchedule.overlaps(date, slot.getStart(), slot.getEnd())) {
+                    throw new IllegalStateException("Overlapping availability");
+                }
+                preview.add(date + " " + slot);
             }
         }
-        this.startTime = startTime;
-        this.endTime = endTime;
-        return dates;
+        dates = newDates;
+        slots = newSlots;
+        return preview;
     }
 
-    public void confirmAvailability() {
-        for (LocalDate date : dates) {
-            selectedSchedule.addAvailability(date, startTime, endTime);
+    // CO10: one Availability per generated slot, each linked to the professional's Schedule
+    public int confirmAvailability() {
+        if (dates == null || slots == null) {
+            throw new IllegalStateException("Define the availability first");
         }
+        int created = 0;
+        for (LocalDate date : dates) {
+            for (TimeSlot slot : slots) {
+                selectedSchedule.addAvailability(date, slot.getStart(), slot.getEnd());
+                created++;
+            }
+        }
+        dates = null;
+        slots = null;
+        return created;
     }
 
     // Register Arrival

@@ -1,7 +1,7 @@
-package main.java.ats.controller;
+package ats.controller;
 
-import main.java.ats.domain.HealthcareProfessional;
-import main.java.ats.domain.Schedule;
+import ats.domain.HealthcareProfessional;
+import ats.domain.Schedule;
 
 import java.io.BufferedReader;
 import java.io.IOException;

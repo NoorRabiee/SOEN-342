@@ -1,6 +1,6 @@
-package main.java.ats.domain;
+package ats.domain;
 
-import main.java.ats.util.TextUtil;
+import ats.util.TextUtil;
 import java.time.LocalDate;
 
 public class Patient {
