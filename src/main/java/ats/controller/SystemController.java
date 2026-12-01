@@ -2,6 +2,7 @@ package ats.controller;
 
 import ats.catalog.*;
 import ats.domain.*;
+import ats.util.TextUtil;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -29,6 +30,37 @@ public class SystemController {
     private final AvailabilityCsvImporter importer = new AvailabilityCsvImporter();
     private final AvailabilityCsvExporter exporter = new AvailabilityCsvExporter();
 
+    // The staff member using the console (CO1: Appointment linked to the staff who made the request)
+    private final AdministrativeStaff currentStaff = new AdministrativeStaff("Front Desk");
+
+    public SystemController() {
+        seedReferenceData();
+    }
+
+    /**
+     * The clinic's predefined locations, resources and services.
+     * Resources are "a list of predefined resources" (Iteration II).
+     */
+    private void seedReferenceData() {
+        locations.add(new ClinicLocation("Clinique Centre-Ville", "1000 Rue Sainte-Catherine O, Montreal"));
+        locations.add(new ClinicLocation("Clinique Laval", "1600 Boul. Le Corbusier, Laval"));
+
+        Resource room1 = resources.add(new Room("Exam Room 1"));
+        Resource room2 = resources.add(new Room("Procedure Room"));
+        Resource ecg = resources.add(new Equipment("ECG Machine"));
+        resources.add(new Equipment("Dermatoscope"));
+        Resource nurse = resources.add(new HumanRole("Nurse Assistant"));
+
+        services.add(new MedicalService("General Consultation", false));
+        MedicalService cardio = services.add(new MedicalService("Cardiology Consultation", true));
+        cardio.addRequiredResource(ecg);
+        services.add(new MedicalService("Dermatology Consultation", true));
+        MedicalService procedure = services.add(new MedicalService("Minor Procedure", false));
+        procedure.addRequiredResource(room2);
+        procedure.addRequiredResource(nurse);
+        services.add(new MedicalService("Follow-up Visit", false)).addRequiredResource(room1);
+    }
+
     // set-up
     // helpers (PoC convenience)
 
@@ -41,6 +73,8 @@ public class SystemController {
         if (hp == null) {
             hp = professionals.create(first, last, title, specialty);
             schedules.register(hp.getSchedule());
+            // the CSV has no location column: new professionals practise at the main clinic
+            hp.addLocation(locations.getAll().get(0));
         } else {
             hp.addSpecialty(specialty);
         }
@@ -107,19 +141,129 @@ public class SystemController {
     // Book
     // Appointment (SSD operations)
 
+    private Patient selectedPatient;
+    private Appointment currentBooking; // the REQUESTED appointment being built
+
     public List<Patient> searchPatient(String insuranceNum, LocalDate dob, String phone, String namePart) {
-        return patients.search(insuranceNum, dob, phone, namePart);
+        List<Patient> found = patients.search(insuranceNum, dob, phone, namePart);
+        if (found.isEmpty()) {
+            throw new IllegalStateException("No patient found");
+        }
+        return found;
     }
 
-    // requestAppointment: status REQUESTED, slot occupied. Fails with "Time slot unavailable"
-    public Appointment requestAppointment(Patient patient, Availability availability) {
-        return appointments.add(new Appointment(patient, availability));
+    public Patient selectPatient(int patientId) {
+        Patient p = patients.find(patientId);
+        if (p == null) {
+            throw new IllegalArgumentException("No patient found");
+        }
+        selectedPatient = p;
+        return p;
     }
 
-    /** confirmAppointment: REQUESTED -> CONFIRMED. */
-    public Appointment confirmAppointment(Appointment appointment) {
-        appointment.confirm();
-        return appointment;
+    // searchAvailability(specialtyName, startDate, endDate): the other form of the SSD operation
+    public List<Availability> searchAvailability(String specialtyName, LocalDate startDate, LocalDate endDate) {
+        checkDateRange(startDate, endDate);
+        boolean known = false;
+        for (HealthcareProfessional hp : professionals.getAll()) {
+            if (hp.hasSpecialtyLike(specialtyName)) {
+                known = true;
+            }
+        }
+        if (TextUtil.isBlank(specialtyName) || !known) {
+            throw new IllegalArgumentException("Professional or specialty not found");
+        }
+        return schedules.searchFree(null, specialtyName, startDate, endDate);
+    }
+
+    /** CO1: fails with "Time slot unavailable" or "Professional not available at this location". */
+    public Appointment requestAppointment(int patientId, int availabilityId, int serviceId, int locationId) {
+        if (currentBooking != null) {
+            throw new IllegalStateException("Finish or cancel the current booking first");
+        }
+        Patient patient = patients.find(patientId);
+        if (patient == null) {
+            throw new IllegalArgumentException("No patient found");
+        }
+        Availability av = schedules.findAvailability(availabilityId);
+        if (av == null) {
+            throw new IllegalArgumentException("Time slot unavailable");
+        }
+        MedicalService service = services.find(serviceId);
+        if (service == null) {
+            throw new IllegalArgumentException("Medical service not found");
+        }
+        ClinicLocation location = locations.find(locationId);
+        if (location == null) {
+            throw new IllegalArgumentException("Clinic location not found");
+        }
+        currentBooking = appointments.add(new Appointment(patient, av, service, location, currentStaff));
+        return currentBooking;
+    }
+
+    /** CO4 (<<extend>> Book Appointment with Referral). */
+    public Referral attachReferral(int referralId) {
+        Referral r = referrals.find(referralId);
+        requireCurrentBooking().attachReferral(r);
+        return r;
+    }
+
+    /** CO5 (<<extend>> Allocate Resources), called once per resource. */
+    public Resource allocateResource(int resourceId) {
+        Resource r = resources.find(resourceId);
+        requireCurrentBooking().allocateResource(r);
+        return r;
+    }
+
+    /** CO6: REQUESTED -> CONFIRMED, ends the current booking. */
+    public Appointment confirmAppointment() {
+        Appointment a = requireCurrentBooking();
+        a.confirm();
+        currentBooking = null;
+        return a;
+    }
+
+    /** Abandons the booking in progress so its time slot is freed again. */
+    public void cancelCurrentBooking() {
+        if (currentBooking != null) {
+            currentBooking.cancel();
+            currentBooking = null;
+        }
+    }
+
+    public Appointment getCurrentBooking() {
+        return currentBooking;
+    }
+
+    private Appointment requireCurrentBooking() {
+        if (currentBooking == null) {
+            throw new IllegalStateException("No appointment is being booked (call requestAppointment first)");
+        }
+        return currentBooking;
+    }
+
+    private static void checkDateRange(LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            throw new IllegalArgumentException("Invalid date range");
+        }
+    }
+
+    /**
+     * Records a referral the clinic received (e.g. from a family physician) as
+     * ACCEPTED, so it can be attached when booking. PoC helper, not a system
+     * operation; referrals issued during a consultation come from issueReferral.
+     */
+    public Referral recordReferral(int patientId, int referringProfessionalId, String specialtyName,
+            String reason, String priority) {
+        Patient patient = patients.find(patientId);
+        HealthcareProfessional referring = professionals.find(referringProfessionalId);
+        if (patient == null || referring == null) {
+            throw new IllegalArgumentException("Patient or referring professional not found");
+        }
+        MedicalSpecialty specialty = TextUtil.isBlank(specialtyName) ? null : specialties.getOrCreate(specialtyName);
+        Referral r = new Referral(referring, patient, specialty, null, reason, priority);
+        r.accept();
+        return referrals.add(r);
     }
 
     // ===== Operations from the interaction diagrams =====
@@ -128,8 +272,9 @@ public class SystemController {
     public List<Availability> searchAvailability(int professionalId, LocalDate startDate, LocalDate endDate) {
         HealthcareProfessional hp = professionals.find(professionalId);
         if (hp == null) {
-            throw new IllegalArgumentException("Professional not found");
+            throw new IllegalArgumentException("Professional or specialty not found");
         }
+        checkDateRange(startDate, endDate);
         Schedule sch = hp.getSchedule();
         return sch.getFreeAvailabilities(startDate, endDate);
     }
@@ -231,5 +376,21 @@ public class SystemController {
 
     public List<Availability> getAllAvailabilities() {
         return schedules.getAllAvailabilities();
+    }
+
+    public List<ClinicLocation> getLocations() {
+        return locations.getAll();
+    }
+
+    public List<MedicalService> getServices() {
+        return services.getAll();
+    }
+
+    public List<Resource> getResources() {
+        return resources.getAll();
+    }
+
+    public List<Referral> getReferrals() {
+        return referrals.getAll();
     }
 }

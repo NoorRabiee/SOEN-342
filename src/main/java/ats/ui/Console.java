@@ -34,7 +34,8 @@ public class Console {
     public void run() {
         while (true) {
             out.println("\n1. Import CSV  2. Export CSV  3. Make availability  4. Search availability");
-            out.println("5. Add patient  6. Book appointment  7. Register arrival  0. Exit");
+            out.println("5. Add patient  6. Book appointment  7. Register arrival  8. Record referral");
+            out.println("9. List appointments  0. Exit");
             String choice = ask("Choice");
             try {
                 switch (choice) {
@@ -44,7 +45,9 @@ public class Console {
                     case "4": searchAvailability(); break;
                     case "5": addPatient(); break;
                     case "6": bookAppointment(); break;
-                    case "7": out.println("Status: " + controller.registerArrival(askInt("Appointment id")).getStatus()); break;
+                    case "7": registerArrival(); break;
+                    case "8": recordReferral(); break;
+                    case "9": listAppointments(); break;
                     case "0": return;
                     default: out.println("Unknown choice");
                 }
@@ -104,18 +107,28 @@ public class Console {
         }
     }
 
+    // searchAvailability(professionalId | specialtyName, startDate, endDate)
     private List<Availability> searchAvailability() {
-        listProfessionals();
-        int id = askInt("Professional id");
-        LocalDate from = LocalDate.parse(ask("From (YYYY-MM-DD)"));
-        LocalDate to = LocalDate.parse(ask("To (YYYY-MM-DD)"));
-        List<Availability> slots = controller.searchAvailability(id, from, to);
+        String by = ask("Search by (1) professional or (2) specialty");
+        List<Availability> slots;
+        if (by.equals("2")) {
+            String specialty = ask("Specialty name");
+            LocalDate from = LocalDate.parse(ask("From (YYYY-MM-DD)"));
+            LocalDate to = LocalDate.parse(ask("To (YYYY-MM-DD)"));
+            slots = controller.searchAvailability(specialty, from, to);
+        } else {
+            listProfessionals();
+            int id = askInt("Professional id");
+            LocalDate from = LocalDate.parse(ask("From (YYYY-MM-DD)"));
+            LocalDate to = LocalDate.parse(ask("To (YYYY-MM-DD)"));
+            slots = controller.searchAvailability(id, from, to);
+        }
         if (slots.isEmpty()) {
             out.println("No availability found");
         }
-        for (int i = 0; i < slots.size(); i++) {
-            Availability a = slots.get(i);
-            out.println((i + 1) + ". " + a.getDate() + " " + a.getStart() + "-" + a.getEnd() + " " + a.getProfessional());
+        for (Availability a : slots) {
+            out.println("[" + a.getId() + "] " + a.getDate() + " " + a.getStart() + "-" + a.getEnd()
+                    + " " + a.getProfessional() + " (" + a.getProfessional().getSpecialtyLabel() + ")");
         }
         return slots;
     }
@@ -129,27 +142,112 @@ public class Console {
         out.println("Added " + p);
     }
 
+    // Book Appointment SSD: searchPatient, selectPatient, searchAvailability, requestAppointment,
+    // [attachReferral], [allocateResource]*, confirmAppointment
     private void bookAppointment() {
+        Patient patient = findAndSelectPatient();
+
+        if (searchAvailability().isEmpty()) {
+            return;
+        }
+        int availabilityId = askInt("Availability id");
+        for (MedicalService s : controller.getServices()) {
+            out.println(s.getId() + ". " + s + requiredResourcesLabel(s));
+        }
+        int serviceId = askInt("Service id");
+        for (ClinicLocation l : controller.getLocations()) {
+            out.println(l.getId() + ". " + l);
+        }
+        int locationId = askInt("Location id");
+
+        Appointment appt = controller.requestAppointment(patient.getId(), availabilityId, serviceId, locationId);
+        out.println("Requested: " + appt);
+        try {
+            // <<extend>> Book Appointment with Referral
+            boolean needsReferral = appt.getService().requiresReferral();
+            if (needsReferral || ask("Attach a referral? (y/n)").equals("y")) {
+                if (needsReferral) {
+                    out.println("This service requires a referral.");
+                }
+                for (Referral r : controller.getReferrals()) {
+                    if (r.getPatient() == patient) {
+                        out.println(r.getId() + ". " + r);
+                    }
+                }
+                out.println("Attached referral " + controller.attachReferral(askInt("Referral id")));
+            }
+
+            // <<extend>> Allocate Resources, loop [for each Resource required]
+            if (!appt.getService().getRequiredResources().isEmpty()
+                    || ask("Allocate resources? (y/n)").equals("y")) {
+                for (Resource r : controller.getResources()) {
+                    out.println(r.getId() + ". " + r);
+                }
+                while (true) {
+                    String id = ask("Resource id to allocate (blank when done)");
+                    if (id.isEmpty()) {
+                        break;
+                    }
+                    try {
+                        out.println("Allocated " + controller.allocateResource(Integer.parseInt(id)));
+                    } catch (Exception e) {
+                        out.println("error: " + e.getMessage());
+                    }
+                }
+            }
+
+            out.println("Confirmed: " + controller.confirmAppointment());
+        } catch (Exception e) {
+            out.println("error: " + e.getMessage());
+            controller.cancelCurrentBooking();
+            out.println("Booking cancelled, the time slot is free again.");
+        }
+    }
+
+    private Patient findAndSelectPatient() {
         List<Patient> patients = controller.searchPatient(ask("RAMQ (blank to skip)"), null,
                 ask("Phone (blank to skip)"), ask("Name (blank to skip)"));
-        if (patients.isEmpty()) {
-            out.println("No patient found");
-            return;
+        for (Patient p : patients) {
+            out.println(p.getId() + ". " + p);
         }
-        for (int i = 0; i < patients.size(); i++) {
-            out.println((i + 1) + ". " + patients.get(i));
-        }
-        Patient patient = patients.get(askInt("Patient #") - 1);
+        return controller.selectPatient(askInt("Patient id"));
+    }
 
-        List<Availability> slots = searchAvailability();
-        if (slots.isEmpty()) {
-            return;
+    private String requiredResourcesLabel(MedicalService s) {
+        if (s.getRequiredResources().isEmpty()) {
+            return "";
         }
-        Availability slot = slots.get(askInt("Slot #") - 1);
+        StringBuilder sb = new StringBuilder(" - needs: ");
+        for (int i = 0; i < s.getRequiredResources().size(); i++) {
+            sb.append(i == 0 ? "" : ", ").append(s.getRequiredResources().get(i).getName());
+        }
+        return sb.toString();
+    }
 
-        Appointment appt = controller.requestAppointment(patient, slot);
-        controller.confirmAppointment(appt);
-        out.println("Booked appointment #" + appt.getId() + " (" + appt.getStatus() + ")");
+    private void registerArrival() {
+        Appointment a = controller.registerArrival(askInt("Appointment id"));
+        out.println("Arrival registered: " + a);
+    }
+
+    private void recordReferral() {
+        Patient patient = findAndSelectPatient();
+        listProfessionals();
+        int referringId = askInt("Referring professional id");
+        String specialty = ask("Requested specialty");
+        String reason = ask("Reason");
+        String priority = ask("Priority (ROUTINE / URGENT)");
+        Referral r = controller.recordReferral(patient.getId(), referringId, specialty, reason, priority);
+        out.println("Recorded referral " + r);
+    }
+
+    private void listAppointments() {
+        List<Appointment> all = controller.getAppointments();
+        if (all.isEmpty()) {
+            out.println("No appointments");
+        }
+        for (Appointment a : all) {
+            out.println(a);
+        }
     }
 
     private String ask(String prompt) {

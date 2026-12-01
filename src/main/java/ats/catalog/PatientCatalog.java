@@ -15,6 +15,15 @@ public class PatientCatalog {
         return p;
     }
 
+    public Patient find(int patientId) {
+        for (Patient p : patients) {
+            if (p.getId() == patientId) {
+                return p;
+            }
+        }
+        return null;
+    }
+
     // At least one criterion is required, all supplied criteria must match
     public List<Patient> search(String insuranceNum, LocalDate dateOfBirth, String phoneNum, String namePart) {
         if (TextUtil.isBlank(insuranceNum) && dateOfBirth == null

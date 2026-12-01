@@ -27,6 +27,17 @@ public class ScheduleCatalog {
         return all;
     }
 
+    public Availability findAvailability(int availabilityId) {
+        for (Schedule s : schedules) {
+            for (Availability a : s.getAvailabilities()) {
+                if (a.getId() == availabilityId) {
+                    return a;
+                }
+            }
+        }
+        return null;
+    }
+
     // Free slots only, any filter may be blank/null, and dates are inclusive
     public List<Availability> searchFree(String professionalNamePart, String specialtyPart,
             LocalDate from, LocalDate to) {

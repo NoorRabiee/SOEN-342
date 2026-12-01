@@ -45,6 +45,12 @@ requestAppointment / confirmAppointment and registerArrival.
 
 ## Notes
 
+**Already in place for Part B (from Part A):**
+- `Appointment.complete(notes)` does ARRIVED → COMPLETED and stores `additionalNotes` (B4 only needs to check that a Consultation exists, then call it).
+- `Appointment.cancel()` sets CANCELLED and frees the Availability (B3 Cancel Appointment can call it).
+- `Referral` is created PENDING with `accept()` / `reject()`. Menu 8 "Record referral" creates an ACCEPTED referral received by the clinic; B2's `issueReferral` creates PENDING ones.
+- `SystemController` seeds the clinic locations, services and resources in `seedReferenceData()`. CSV-imported professionals practise at location 1.
+
 - Part A leaves Part B a working base: everything compiles, the database exists with all tables, and `Referral` and `Resource` are ready to use.
 - If a method name or class ends up different from the class diagram / interaction diagrams, update the diagram too
   (the spec says diagrams must match the final code).

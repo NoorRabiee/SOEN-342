@@ -4,6 +4,9 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 public class Availability implements Comparable<Availability> {
+    private static int nextId = 1;
+
+    private final int id = nextId++;
     private final Schedule schedule;
     private final LocalDate date;
     private final LocalTime start;
@@ -15,6 +18,10 @@ public class Availability implements Comparable<Availability> {
         this.date = date;
         this.start = start;
         this.end = end;
+    }
+
+    public int getId() {
+        return id;
     }
 
     public Schedule getSchedule() {
