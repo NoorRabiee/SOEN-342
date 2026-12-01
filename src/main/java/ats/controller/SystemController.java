@@ -2,6 +2,8 @@ package ats.controller;
 
 import ats.catalog.*;
 import ats.domain.*;
+import ats.export.AppointmentICalExporter;
+import ats.export.ICal4jGateway;
 import ats.util.TextUtil;
 
 import java.io.IOException;
@@ -29,6 +31,7 @@ public class SystemController {
 
     private final AvailabilityCsvImporter importer = new AvailabilityCsvImporter();
     private final AvailabilityCsvExporter exporter = new AvailabilityCsvExporter();
+    private final AppointmentICalExporter icalExporter = new AppointmentICalExporter(new ICal4jGateway());
 
     // The staff member using the console (CO1: Appointment linked to the staff who made the request)
     private final AdministrativeStaff currentStaff = new AdministrativeStaff("Front Desk");
@@ -197,6 +200,10 @@ public class SystemController {
         if (location == null) {
             throw new IllegalArgumentException("Clinic location not found");
         }
+        // OCL: a professional may not be double booked
+        if (appointments.hasOverlap(av.getProfessional(), av.getDate(), av.getStart(), av.getEnd())) {
+            throw new IllegalStateException("Time slot unavailable");
+        }
         currentBooking = appointments.add(new Appointment(patient, av, service, location, currentStaff));
         return currentBooking;
     }
@@ -348,6 +355,45 @@ public class SystemController {
         }
         appt.registerArrival();
         return appt;
+    }
+
+    // Export Appointments to iCal (CO14)
+
+    /**
+     * exportAppointments(professionalId | patientId | referralType, startDate).
+     * Exactly one selector must be given; startDate null means today.
+     * A professional's calendar leaves out patient names.
+     */
+    public String exportAppointments(Integer professionalId, Integer patientId, String referralType,
+            LocalDate startDate) {
+        int selected = (professionalId != null ? 1 : 0) + (patientId != null ? 1 : 0)
+                + (TextUtil.isBlank(referralType) ? 0 : 1);
+        if (selected != 1) {
+            throw new IllegalArgumentException("Select exactly one of a professional, a patient or a referral type");
+        }
+        LocalDate from = startDate == null ? LocalDate.now() : startDate;
+        List<Appointment> appts;
+        boolean includePatientNames;
+        if (professionalId != null) {
+            if (professionals.find(professionalId) == null) {
+                throw new IllegalArgumentException("Professional not found");
+            }
+            appts = appointments.findByProfessional(professionalId, from);
+            includePatientNames = false;
+        } else if (patientId != null) {
+            if (patients.find(patientId) == null) {
+                throw new IllegalArgumentException("No patient found");
+            }
+            appts = appointments.findByPatient(patientId, from);
+            includePatientNames = true;
+        } else {
+            appts = appointments.findByReferralType(referralType, from);
+            includePatientNames = true;
+        }
+        if (appts.isEmpty()) {
+            throw new IllegalStateException("No booked appointments to export from " + from);
+        }
+        return icalExporter.export(appts, includePatientNames);
     }
 
     // CSV

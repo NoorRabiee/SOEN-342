@@ -14,6 +14,10 @@ public class Availability implements Comparable<Availability> {
     private Appointment appointment;
 
     Availability(Schedule schedule, LocalDate date, LocalTime start, LocalTime end) {
+        // OCL StartBeforeEnd: an appointment's time is its availability's time
+        if (date == null || start == null || end == null || !start.isBefore(end)) {
+            throw new IllegalArgumentException("start time must be before end time");
+        }
         this.schedule = schedule;
         this.date = date;
         this.start = start;

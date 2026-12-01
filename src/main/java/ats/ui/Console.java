@@ -35,7 +35,7 @@ public class Console {
         while (true) {
             out.println("\n1. Import CSV  2. Export CSV  3. Make availability  4. Search availability");
             out.println("5. Add patient  6. Book appointment  7. Register arrival  8. Record referral");
-            out.println("9. List appointments  0. Exit");
+            out.println("9. List appointments  10. Export appointments to iCal  0. Exit");
             String choice = ask("Choice");
             try {
                 switch (choice) {
@@ -48,6 +48,7 @@ public class Console {
                     case "7": registerArrival(); break;
                     case "8": recordReferral(); break;
                     case "9": listAppointments(); break;
+                    case "10": exportToICal(); break;
                     case "0": return;
                     default: out.println("Unknown choice");
                 }
@@ -238,6 +239,36 @@ public class Console {
         String priority = ask("Priority (ROUTINE / URGENT)");
         Referral r = controller.recordReferral(patient.getId(), referringId, specialty, reason, priority);
         out.println("Recorded referral " + r);
+    }
+
+    // Export Appointments to iCal sequence diagram
+    private void exportToICal() throws java.io.IOException {
+        String by = ask("Export for (1) professional, (2) patient or (3) referral type");
+        Integer professionalId = null;
+        Integer patientId = null;
+        String referralType = null;
+        String fileName;
+        if (by.equals("1")) {
+            listProfessionals();
+            professionalId = askInt("Professional id");
+            fileName = "professional-" + professionalId + ".ics";
+        } else if (by.equals("2")) {
+            patientId = findAndSelectPatient().getId();
+            fileName = "patient-" + patientId + ".ics";
+        } else if (by.equals("3")) {
+            referralType = ask("Referral type (a specialty such as Cardiology, or None)");
+            fileName = "referral-" + referralType.trim().replaceAll("\\W+", "_").toLowerCase() + ".ics";
+        } else {
+            out.println("Unknown choice");
+            return;
+        }
+        String text = ask("Start date YYYY-MM-DD (blank = today)");
+        LocalDate startDate = text.isEmpty() ? LocalDate.now() : LocalDate.parse(text);
+
+        String ics = controller.exportAppointments(professionalId, patientId, referralType, startDate);
+        java.nio.file.Path file = Paths.get(fileName);
+        java.nio.file.Files.writeString(file, ics);
+        out.println("Exported to " + file.toAbsolutePath());
     }
 
     private void listAppointments() {

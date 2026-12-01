@@ -33,6 +33,10 @@ public class Appointment {
         if (availability.isBooked()) {
             throw new IllegalStateException("Time slot unavailable");
         }
+        // OCL WithinAvailability: the slot must be one of the professional's schedule
+        if (!availability.getProfessional().getSchedule().getAvailabilities().contains(availability)) {
+            throw new IllegalStateException("Appointment must be within the professional's availability");
+        }
         if (!availability.getProfessional().practisesAt(location)) {
             throw new IllegalStateException("Professional not available at this location");
         }
