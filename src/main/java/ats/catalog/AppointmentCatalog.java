@@ -2,6 +2,7 @@ package ats.catalog;
 
 import ats.domain.Appointment;
 import ats.domain.AppointmentStatus;
+import ats.domain.Availability;
 import ats.domain.HealthcareProfessional;
 import ats.domain.Referral;
 import ats.util.TextUtil;
@@ -40,7 +41,19 @@ public class AppointmentCatalog {
      * 9:00-9:30 and 9:30-10:00 do not overlap.
      */
     public boolean hasOverlap(HealthcareProfessional professional, LocalDate date, LocalTime start, LocalTime end) {
+        return hasOverlap(professional, date, start, end, null);
+    }
+
+    /**
+     * Same check, ignoring one appointment (the one being rescheduled).
+     * Follow-up requests hold no slot, so they never count as a booking.
+     */
+    public boolean hasOverlap(HealthcareProfessional professional, LocalDate date, LocalTime start, LocalTime end,
+            Appointment ignored) {
         for (Appointment a : appointments) {
+            if (a == ignored || a.isFollowUpRequest()) {
+                continue;
+            }
             if (a.getProfessional() == professional
                     && a.getStatus() != AppointmentStatus.CANCELLED
                     && a.getDate().equals(date)
@@ -49,6 +62,27 @@ public class AppointmentCatalog {
             }
         }
         return false;
+    }
+
+    /** The most recent cancelled appointment that held this slot (its service and location are re-offered). */
+    public Appointment findLastCancelled(Availability availability) {
+        Appointment last = null;
+        for (Appointment a : appointments) {
+            if (a.getAvailability() == availability && a.getStatus() == AppointmentStatus.CANCELLED) {
+                last = a;
+            }
+        }
+        return last;
+    }
+
+    public List<Appointment> findByStatus(AppointmentStatus status) {
+        List<Appointment> out = new ArrayList<>();
+        for (Appointment a : appointments) {
+            if (a.getStatus() == status) {
+                out.add(a);
+            }
+        }
+        return sorted(out);
     }
 
     // ===== Export Appointments to iCal (CO14) =====
