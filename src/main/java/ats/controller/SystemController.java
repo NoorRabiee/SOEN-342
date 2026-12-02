@@ -7,13 +7,20 @@ import ats.export.ICal4jGateway;
 import ats.persistence.*;
 import ats.util.TextUtil;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Handles the system operations from the SSDs (GRASP controller)
@@ -31,13 +38,18 @@ public class SystemController {
     private final MedicalServiceCatalog services = new MedicalServiceCatalog();
     private final ResourceCatalog resources = new ResourceCatalog();
     private final ReferralCatalog referrals = new ReferralCatalog();
+    private final ConsultationCatalog consultations = new ConsultationCatalog();
+    private final ClinicalRecordCatalog clinicalRecords = new ClinicalRecordCatalog();
+    private final WaitlistEntryCatalog waitlist = new WaitlistEntryCatalog();
+    private final AccessLog accessLog = new AccessLog();
 
     private final AvailabilityCsvImporter importer = new AvailabilityCsvImporter();
     private final AvailabilityCsvExporter exporter = new AvailabilityCsvExporter();
     private final AppointmentICalExporter icalExporter = new AppointmentICalExporter(new ICal4jGateway());
 
-    // The staff member using the console (CO1: Appointment linked to the staff who made the request)
-    private final AdministrativeStaff currentStaff = new AdministrativeStaff("Front Desk");
+    // The staff member using the console (CO1: Appointment linked to the staff who made the request).
+    // Loaded from the database, or created on the first run (seedReferenceData).
+    private AdministrativeStaff currentStaff;
 
     // Persistence (Data Mapper pattern)
     private final Database db;
@@ -47,6 +59,15 @@ public class SystemController {
     private final ScheduleMapper scheduleMapper;
     private final AvailabilityMapper availabilityMapper;
     private final PatientMapper patientMapper;
+    private final AdministrativeStaffMapper staffMapper;
+    private final ResourceMapper resourceMapper;
+    private final MedicalServiceMapper serviceMapper;
+    private final ClinicalRecordMapper clinicalRecordMapper;
+    private final ReferralMapper referralMapper;
+    private final AppointmentMapper appointmentMapper;
+    private final ConsultationMapper consultationMapper;
+    private final WaitlistEntryMapper waitlistMapper;
+    private final AccessLogMapper accessLogMapper;
 
     public SystemController(Database db) {
         this.db = db;
@@ -56,6 +77,15 @@ public class SystemController {
         this.scheduleMapper = new ScheduleMapper(db);
         this.availabilityMapper = new AvailabilityMapper(db);
         this.patientMapper = new PatientMapper(db);
+        this.staffMapper = new AdministrativeStaffMapper(db);
+        this.resourceMapper = new ResourceMapper(db);
+        this.serviceMapper = new MedicalServiceMapper(db);
+        this.clinicalRecordMapper = new ClinicalRecordMapper(db);
+        this.referralMapper = new ReferralMapper(db);
+        this.appointmentMapper = new AppointmentMapper(db);
+        this.consultationMapper = new ConsultationMapper(db);
+        this.waitlistMapper = new WaitlistEntryMapper(db);
+        this.accessLogMapper = new AccessLogMapper(db);
         loadFromDatabase();
         seedReferenceData();
     }
@@ -83,8 +113,66 @@ public class SystemController {
             schedulesById.put(s.getId(), s);
         }
         availabilityMapper.loadInto(schedulesById);
+        Map<Integer, Patient> patientsById = new HashMap<>();
         for (Patient p : patientMapper.findAll()) {
             patients.add(p);
+            patientsById.put(p.getId(), p);
+        }
+
+        // ===== Part B (B5) =====
+        Map<Integer, AdministrativeStaff> staffById = new HashMap<>();
+        for (AdministrativeStaff s : staffMapper.findAll()) {
+            staffById.put(s.getId(), s);
+            if (currentStaff == null) {
+                currentStaff = s;
+            }
+        }
+        Map<Integer, Resource> resourcesById = new HashMap<>();
+        for (Resource r : resourceMapper.findAll()) {
+            resources.add(r);
+            resourcesById.put(r.getId(), r);
+        }
+        Map<Integer, MedicalService> servicesById = new HashMap<>();
+        for (MedicalService s : serviceMapper.findAll(resourcesById)) {
+            services.add(s);
+            servicesById.put(s.getId(), s);
+        }
+        Map<Integer, ClinicalRecord> recordsById = new HashMap<>();
+        for (ClinicalRecord r : clinicalRecordMapper.findAll(patientsById)) {
+            clinicalRecords.add(r);
+            recordsById.put(r.getId(), r);
+        }
+        Map<Integer, Referral> referralsById = new HashMap<>();
+        for (Referral r : referralMapper.findAll(patientsById, professionalsById, specialtiesById)) {
+            referrals.add(r);
+            referralsById.put(r.getId(), r);
+        }
+        Map<Integer, Availability> availabilitiesById = new HashMap<>();
+        for (Availability a : schedules.getAllAvailabilities()) {
+            availabilitiesById.put(a.getId(), a);
+        }
+        Map<Integer, Appointment> appointmentsById = new HashMap<>();
+        for (Appointment a : appointmentMapper.findBooked(patientsById, availabilitiesById, servicesById,
+                locationsById, staffById, referralsById, resourcesById)) {
+            appointments.add(a);
+            appointmentsById.put(a.getId(), a);
+        }
+        Map<Integer, Consultation> consultationsById = new HashMap<>();
+        for (Consultation c : consultationMapper.findAll(appointmentsById, professionalsById, recordsById)) {
+            consultations.add(c);
+            consultationsById.put(c.getId(), c);
+        }
+        for (Map.Entry<Integer, Integer> link : referralMapper.findConsultationIds().entrySet()) {
+            consultationsById.get(link.getValue()).restoreReferral(referralsById.get(link.getKey()));
+        }
+        for (Appointment followUp : appointmentMapper.findFollowUps(patientsById, consultationsById)) {
+            appointments.add(followUp);
+        }
+        for (WaitlistEntry e : waitlistMapper.findAll(patientsById, professionalsById, specialtiesById)) {
+            waitlist.add(e);
+        }
+        for (AccessLogEntry e : accessLogMapper.findAll(professionalsById, patientsById)) {
+            accessLog.add(e);
         }
     }
 
@@ -104,22 +192,37 @@ public class SystemController {
             });
         }
 
-        // TODO (Part B, B5): save services and resources too, and only seed them when their tables are empty
+        if (currentStaff == null) { // first run: no staff saved yet
+            AdministrativeStaff frontDesk = new AdministrativeStaff("Front Desk");
+            staffMapper.insert(frontDesk);
+            currentStaff = frontDesk;
+        }
 
-        Resource room1 = resources.add(new Room("Exam Room 1"));
-        Resource room2 = resources.add(new Room("Procedure Room"));
-        Resource ecg = resources.add(new Equipment("ECG Machine"));
-        resources.add(new Equipment("Dermatoscope"));
-        Resource nurse = resources.add(new HumanRole("Nurse Assistant"));
+        if (resources.getAll().isEmpty() && services.getAll().isEmpty()) { // first run: seed and save
+            Resource room1 = resources.add(new Room("Exam Room 1"));
+            Resource room2 = resources.add(new Room("Procedure Room"));
+            Resource ecg = resources.add(new Equipment("ECG Machine"));
+            resources.add(new Equipment("Dermatoscope"));
+            Resource nurse = resources.add(new HumanRole("Nurse Assistant"));
 
-        services.add(new MedicalService("General Consultation", false));
-        MedicalService cardio = services.add(new MedicalService("Cardiology Consultation", true));
-        cardio.addRequiredResource(ecg);
-        services.add(new MedicalService("Dermatology Consultation", true));
-        MedicalService procedure = services.add(new MedicalService("Minor Procedure", false));
-        procedure.addRequiredResource(room2);
-        procedure.addRequiredResource(nurse);
-        services.add(new MedicalService("Follow-up Visit", false)).addRequiredResource(room1);
+            services.add(new MedicalService("General Consultation", false));
+            MedicalService cardio = services.add(new MedicalService("Cardiology Consultation", true));
+            cardio.addRequiredResource(ecg);
+            services.add(new MedicalService("Dermatology Consultation", true));
+            MedicalService procedure = services.add(new MedicalService("Minor Procedure", false));
+            procedure.addRequiredResource(room2);
+            procedure.addRequiredResource(nurse);
+            services.add(new MedicalService("Follow-up Visit", false)).addRequiredResource(room1);
+
+            db.inTransaction(() -> {
+                for (Resource r : resources.getAll()) {
+                    resourceMapper.insert(r);
+                }
+                for (MedicalService s : services.getAll()) {
+                    serviceMapper.insert(s);
+                }
+            });
+        }
     }
 
     // set-up
@@ -279,20 +382,25 @@ public class SystemController {
             throw new IllegalStateException("Time slot unavailable");
         }
         currentBooking = appointments.add(new Appointment(patient, av, service, location, currentStaff));
+        appointmentMapper.insert(currentBooking);
         return currentBooking;
     }
 
     /** CO4 (<<extend>> Book Appointment with Referral). */
     public Referral attachReferral(int referralId) {
         Referral r = referrals.find(referralId);
-        requireCurrentBooking().attachReferral(r);
+        Appointment a = requireCurrentBooking();
+        a.attachReferral(r);
+        appointmentMapper.update(a);
         return r;
     }
 
     /** CO5 (<<extend>> Allocate Resources), called once per resource. */
     public Resource allocateResource(int resourceId) {
         Resource r = resources.find(resourceId);
-        requireCurrentBooking().allocateResource(r);
+        Appointment a = requireCurrentBooking();
+        a.allocateResource(r);
+        appointmentMapper.update(a);
         return r;
     }
 
@@ -300,6 +408,7 @@ public class SystemController {
     public Appointment confirmAppointment() {
         Appointment a = requireCurrentBooking();
         a.confirm();
+        appointmentMapper.update(a);
         currentBooking = null;
         return a;
     }
@@ -308,6 +417,7 @@ public class SystemController {
     public void cancelCurrentBooking() {
         if (currentBooking != null) {
             currentBooking.cancel();
+            appointmentMapper.update(currentBooking);
             currentBooking = null;
         }
     }
@@ -344,7 +454,14 @@ public class SystemController {
         MedicalSpecialty specialty = TextUtil.isBlank(specialtyName) ? null : specialties.getOrCreate(specialtyName);
         Referral r = new Referral(referring, patient, specialty, null, reason, priority);
         r.accept();
-        return referrals.add(r);
+        referrals.add(r);
+        db.inTransaction(() -> {
+            if (specialty != null) {
+                specialtyMapper.insert(specialty);
+            }
+            referralMapper.insert(r);
+        });
+        return r;
     }
 
     // ===== Operations from the interaction diagrams =====
@@ -429,6 +546,7 @@ public class SystemController {
             throw new IllegalStateException("No valid appointment for today");
         }
         appt.registerArrival();
+        appointmentMapper.update(appt);
         return appt;
     }
 
