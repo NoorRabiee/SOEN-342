@@ -14,7 +14,7 @@ import java.util.List;
 public class Referral {
     private static int nextId = 1;
 
-    private final int id = nextId++;
+    private int id = nextId++;
     private final HealthcareProfessional referringProfessional;
     private final Patient patient;
     private final MedicalSpecialty requestedSpecialty;          // 0..1
@@ -22,6 +22,7 @@ public class Referral {
     private final String reason;
     private final String priority;
     private ReferralStatus status = ReferralStatus.PENDING;
+    private Consultation consultation; // 0..1, the consultation that issued it (CO8)
     private final List<Appointment> appointments = new ArrayList<>();
 
     public Referral(HealthcareProfessional referringProfessional, Patient patient,
@@ -48,6 +49,14 @@ public class Referral {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public HealthcareProfessional getReferringProfessional() {
@@ -79,6 +88,20 @@ public class Referral {
 
     public String getPriority() {
         return priority;
+    }
+
+    public Consultation getConsultation() {
+        return consultation;
+    }
+
+    /** CO8: Referral associated with the Consultation that issued it. */
+    void linkConsultation(Consultation c) {
+        this.consultation = c;
+    }
+
+    /** Data mappers only: the status saved in the database. */
+    public void restoreStatus(ReferralStatus saved) {
+        this.status = saved;
     }
 
     public ReferralStatus getStatus() {

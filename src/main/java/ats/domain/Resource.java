@@ -15,7 +15,7 @@ import java.util.List;
 public abstract class Resource {
     private static int nextId = 1;
 
-    private final int id = nextId++;
+    private int id = nextId++;
     private final String name;
     // Domain model: Appointment "uses" * Resource
     private final List<Appointment> appointments = new ArrayList<>();
@@ -31,6 +31,14 @@ public abstract class Resource {
         return id;
     }
 
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
+    }
+
     public String getName() {
         return name;
     }
@@ -44,8 +52,13 @@ public abstract class Resource {
      * 9:00-9:30 and 9:30-10:00 do not overlap.
      */
     public boolean isFreeBetween(LocalDate date, LocalTime start, LocalTime end) {
+        return isFreeBetween(date, start, end, null);
+    }
+
+    /** Same check, ignoring one appointment (used when that appointment is rescheduled). */
+    public boolean isFreeBetween(LocalDate date, LocalTime start, LocalTime end, Appointment ignored) {
         for (Appointment a : appointments) {
-            if (a.getStatus() == AppointmentStatus.CANCELLED) {
+            if (a == ignored || a.getStatus() == AppointmentStatus.CANCELLED) {
                 continue;
             }
             Availability av = a.getAvailability();
@@ -63,6 +76,13 @@ public abstract class Resource {
             throw new IllegalStateException("Resource unavailable");
         }
         appointments.add(appointment);
+    }
+
+    // Data mappers only (through Appointment.restoreResource): no double-booking check
+    void restoreAllocation(Appointment appointment) {
+        if (!appointments.contains(appointment)) {
+            appointments.add(appointment);
+        }
     }
 
     public List<Appointment> getAppointments() {
