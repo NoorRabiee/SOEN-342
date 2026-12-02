@@ -44,7 +44,11 @@ Importing the same files again is safe: rows that are already in the database ar
 | `sample_booked_appointments.csv` | Patient First Name, Patient Last Name, RAMQ, Phone, Professional First Name, Professional Last Name, Service, Location, Date, Start, End, Referred By, Referral Specialty | Booked (CONFIRMED) appointments. Patients are created if new, the slot is created if the schedule does not have it, an ACCEPTED referral is recorded when *Referral Specialty* is given, and the service's required resources are allocated. |
 | `sample_waitlist.csv` | Patient First Name, Patient Last Name, RAMQ, Phone, Professional First Name, Professional Last Name, Specialty, Priority, Start Date, End Date, Referred By, Referral Specialty | Waiting list entries, for a professional **or** a specialty. Priority 1 is the most urgent; blank dates mean "any date". |
 
-Menu **1** imports any of the three formats (it recognises the file from its header).
+Menu 1 imports any of the three formats (it recognises the file from its header).
+
+The two tables exactly as given in the Iteration II spec are also accepted (samples in `data/course_format/`):
+- *Booked Appointments* (`Professional, Date, Start, End, Patient, Telephone, RAMQ No.`): names are split at the last space. The table has no service or location, so "General Consultation" at the first clinic location is used.
+- *Waiting List* (`First Name, Last Name, Telephone, RAMQ, Insurance, Referral Type, Description`, with an optional leading row-number column): the priority is the row order, the dates are "any date", and the specialty is guessed from the Description (Cardiology, Dermatology, Orthopedics, Primary Care, otherwise Family Medicine).
 
 ### Files the app creates
 

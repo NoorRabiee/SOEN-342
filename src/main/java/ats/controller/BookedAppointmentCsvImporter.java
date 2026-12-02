@@ -32,4 +32,25 @@ public class BookedAppointmentCsvImporter {
                     LocalTime.parse(row.required("end")), row.get("referred by"), row.get("referral specialty"));
         });
     }
+
+    private static final String[] SPEC_REQUIRED = {"professional", "patient", "date", "start", "end"};
+
+    /**
+     * The "Booked Appointments" table exactly as in the course sample: Professional, Date, Start, End,
+     * Patient, Telephone, RAMQ No. Full names are split at the last space (a leading "Dr." is ignored).
+     * The table has no service or location, so the default service and the first clinic location are used.
+     */
+    public BatchResult importSpecFormat(Path file, SystemController controller) throws IOException {
+        return CsvRows.read(file, SPEC_REQUIRED, row -> {
+            String[] prof = CsvRows.splitName(row.required("professional"));
+            String[] pat = CsvRows.splitName(row.required("patient"));
+            HealthcareProfessional hp = controller.findProfessional(prof[0], prof[1]);
+            String ramq = row.get("ramq no.").isEmpty() ? row.get("ramq") : row.get("ramq no.");
+            String phone = row.get("telephone").isEmpty() ? row.get("phone") : row.get("telephone");
+            Patient patient = controller.findOrRegisterPatient(pat[0], pat[1], ramq, phone);
+            controller.bookFromCsv(patient, hp, controller.defaultServiceName(), controller.defaultLocationName(),
+                    LocalDate.parse(row.required("date")), LocalTime.parse(row.required("start")),
+                    LocalTime.parse(row.required("end")), "", "");
+        });
+    }
 }

@@ -80,4 +80,14 @@ class CsvRows {
         String v = get(column);
         return v.isEmpty() ? null : LocalDate.parse(v);
     }
+
+    /** "Dr. Amélie Tremblay" -> {"Amélie", "Tremblay"}: split at the last space, a leading title is dropped. */
+    static String[] splitName(String full) {
+        String n = full.trim().replaceFirst("^(?i)(dr|nurse practitioner)\\.?\\s+", "");
+        int i = n.lastIndexOf(' ');
+        if (i < 0) {
+            throw new IllegalArgumentException("expected a first and a last name: " + full);
+        }
+        return new String[] {n.substring(0, i).trim(), n.substring(i + 1).trim()};
+    }
 }

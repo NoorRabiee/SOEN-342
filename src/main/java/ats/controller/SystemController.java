@@ -1164,7 +1164,8 @@ public class SystemController {
     }
 
     /**
-     * Imports any of the three sample CSV formats, told apart by their header:
+     * Imports any of the sample CSV formats, told apart by their header (the two course-format tables
+ * are recognised too, see BookedAppointmentCsvImporter / WaitlistCsvImporter.importSpecFormat):
      * availability (First Name, ..., Date, Start, End), booked appointments
      * (has a "Service" column) or waiting list (has a "Priority" column).
      */
@@ -1180,7 +1181,23 @@ public class SystemController {
         if (h.contains("priority")) {
             return waitlistImporter.importFrom(file, this);
         }
+        // the two tables exactly as in the course sample (no Service / Priority column)
+        if (h.contains("ramq no") || (h.contains("professional") && h.contains("patient"))) {
+            return appointmentImporter.importSpecFormat(file, this);
+        }
+        if (h.contains("referral type") && h.contains("description")) {
+            return waitlistImporter.importSpecFormat(file, this);
+        }
         return importAvailability(file);
+    }
+
+    /** Used by the course-format booked-appointment CSV, which has no service or location column. */
+    public String defaultServiceName() {
+        return "General Consultation";
+    }
+
+    public String defaultLocationName() {
+        return locations.getAll().get(0).getName();
     }
 
     // CSV
