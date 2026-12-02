@@ -9,7 +9,7 @@ import java.util.List;
 public class MedicalService {
     private static int nextId = 1;
 
-    private final int id = nextId++;
+    private int id = nextId++;
     private final String name;
     private final boolean requiresReferral;
     // Domain model: MedicalService "requires" * Resource
@@ -25,6 +25,14 @@ public class MedicalService {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public String getName() {

@@ -5,7 +5,7 @@ import ats.util.TextUtil;
 public class AdministrativeStaff {
     private static int nextId = 1;
 
-    private final int id = nextId++;
+    private int id = nextId++;
     private final String name;
 
     public AdministrativeStaff(String name) {
@@ -17,6 +17,14 @@ public class AdministrativeStaff {
 
     public int getId() {
         return id;
+    }
+
+    /** Data mappers only: gives a loaded object its database id. */
+    public void restoreId(int id) {
+        this.id = id;
+        if (id >= nextId) {
+            nextId = id + 1;
+        }
     }
 
     public String getName() {
