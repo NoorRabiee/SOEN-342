@@ -7,6 +7,7 @@ import ats.domain.*;
 import java.io.PrintStream;
 import java.nio.file.Paths;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Scanner;
@@ -27,15 +28,21 @@ public class Console {
         out.println("=== Appointment Tracking System ===");
     }
 
+    /** Imports a CSV given on the command line (availability, booked appointments or waiting list). */
     public void preload(String csvPath) {
+        out.println("Importing " + csvPath);
         importCsv(csvPath);
     }
 
     public void run() {
         while (true) {
-            out.println("\n1. Import CSV  2. Export CSV  3. Make availability  4. Search availability");
+            out.println("\n[Signed in as " + controller.getCurrentUserLabel() + "]");
+            out.println("1. Import CSV  2. Export CSV  3. Make availability  4. Search availability");
             out.println("5. Add patient  6. Book appointment  7. Register arrival  8. Record referral");
-            out.println("9. List appointments  10. Export appointments to iCal  0. Exit");
+            out.println("9. List appointments  10. Export appointments to iCal");
+            out.println("11. Sign in / out  12. Conduct consultation  13. Finalize appointment  14. View clinical record");
+            out.println("15. Cancel appointment  16. Reschedule appointment  17. Join waitlist  18. Manage waitlist");
+            out.println("19. View access log  0. Exit");
             String choice = ask("Choice");
             try {
                 switch (choice) {
@@ -49,6 +56,15 @@ public class Console {
                     case "8": recordReferral(); break;
                     case "9": listAppointments(); break;
                     case "10": exportToICal(); break;
+                    case "11": signInOut(); break;
+                    case "12": conductConsultation(); break;
+                    case "13": finalizeAppointment(); break;
+                    case "14": viewClinicalRecord(); break;
+                    case "15": cancelAppointment(); break;
+                    case "16": rescheduleAppointment(); break;
+                    case "17": joinWaitlist(); break;
+                    case "18": manageWaitlist(); break;
+                    case "19": viewAccessLog(); break;
                     case "0": return;
                     default: out.println("Unknown choice");
                 }
@@ -278,6 +294,258 @@ public class Console {
         }
         for (Appointment a : all) {
             out.println(a);
+        }
+    }
+
+    // ===================================================================
+    // Part B menus
+    // ===================================================================
+
+    // 11. A professional signs in to access clinical information; blank = back to administrative staff
+    private void signInOut() {
+        listProfessionals();
+        String id = ask("Professional id to sign in (blank = administrative staff)");
+        if (id.isEmpty()) {
+            controller.signOut();
+        } else {
+            controller.signInProfessional(Integer.parseInt(id));
+        }
+        out.println("Signed in as " + controller.getCurrentUserLabel());
+    }
+
+    // 12. Conduct Consultation SSD: startConsultation, recordConsultation, [issueReferral]*, [requestFollowUp],
+    // endConsultation
+    private void conductConsultation() {
+        if (controller.getSignedInProfessional() == null) {
+            out.println("A healthcare professional must sign in first.");
+            signInOut();
+        }
+        HealthcareProfessional me = controller.getSignedInProfessional();
+        if (me == null) {
+            return;
+        }
+        Consultation c = controller.getCurrentConsultation();
+        if (c == null) {
+            List<Appointment> arrived = controller.getAppointmentsByStatus(AppointmentStatus.ARRIVED);
+            arrived.removeIf(a -> a.getProfessional() != me);
+            if (arrived.isEmpty()) {
+                out.println("No ARRIVED appointment for " + me.getDisplayName()
+                        + " (register the patient's arrival first, menu 7).");
+                return;
+            }
+            for (Appointment a : arrived) {
+                out.println(a);
+            }
+            c = controller.startConsultation(askInt("Appointment id"));
+        }
+
+        // patient info and clinical record
+        Patient p = c.getPatient();
+        out.println("Patient: " + p.getFullName()
+                + (p.getDateOfBirth() == null ? "" : ", born " + p.getDateOfBirth()));
+        ClinicalRecord record = controller.getClinicalRecordOf(p);
+        if (record == null || record.getConsultations().isEmpty()) {
+            out.println("Clinical record: no previous consultation");
+        } else {
+            printRecord(record);
+        }
+
+        if (!c.isRecorded()) {
+            while (true) {
+                try {
+                    controller.recordConsultation(ask("Observation"), ask("Diagnosis"), ask("Treatment recommendation"),
+                            ask("Follow-up requirement (blank if none)"));
+                    out.println("Consultation saved.");
+                    break;
+                } catch (IllegalArgumentException e) {
+                    out.println("error: " + e.getMessage());
+                    if (!ask("Try again? (y/n)").equals("y")) {
+                        out.println("The consultation stays in progress; choose 12 again to finish it.");
+                        return;
+                    }
+                }
+            }
+        }
+
+        // <<extend>> Issue Referral
+        while (ask("Issue a referral? (y/n)").equals("y")) {
+            try {
+                Referral r = controller.issueReferral(ask("Requested specialty or professional"),
+                        ask("Reason"), ask("Priority (ROUTINE / URGENT)"));
+                out.println("Referral issued: " + r);
+            } catch (Exception e) {
+                out.println("error: " + e.getMessage());
+            }
+        }
+
+        // <<extend>> Request Follow-Up
+        if (!c.getFollowUpReq().isEmpty() && ask("Request the follow-up appointment? (y/n)").equals("y")) {
+            try {
+                LocalDateTime when = LocalDateTime.parse(ask("Date and time (YYYY-MM-DD HH:MM)").replace(' ', 'T'));
+                Appointment f = controller.requestFollowUp(when, ask("Reason"));
+                out.println("Follow-up requested: " + f);
+            } catch (Exception e) {
+                out.println("error: " + e.getMessage());
+            }
+        }
+
+        Consultation done = controller.endConsultation();
+        out.println("Consultation ended:");
+        out.println("  " + done);
+        out.println("Finalize the appointment with menu 13.");
+    }
+
+    // 13. Finalize Appointment (CO13)
+    private void finalizeAppointment() {
+        for (Appointment a : controller.getAppointmentsByStatus(AppointmentStatus.ARRIVED)) {
+            out.println(a + (a.getConsultation() == null ? " (no consultation yet)" : ""));
+        }
+        int id = askInt("Appointment id");
+        String notes = ask("Additional notes (fees, prescriptions, other details; blank if none)");
+        out.println("Completed: " + controller.finalizeAppointment(id, notes));
+    }
+
+    // 14. viewClinicalRecord(patientId): professionals only
+    private void viewClinicalRecord() {
+        Patient p = findAndSelectPatient();
+        printRecord(controller.viewClinicalRecord(p.getId()));
+    }
+
+    private void printRecord(ClinicalRecord record) {
+        out.println(record);
+        for (Consultation c : record.getConsultations()) {
+            out.println("  " + c);
+        }
+    }
+
+    // 15. Cancel Appointment, then Identify Eligible Waitlisted Patients and offer the freed slot
+    private void cancelAppointment() {
+        listAppointments();
+        int id = askInt("Appointment id to cancel");
+        Appointment a = controller.getAppointment(id);
+        List<WaitlistEntry> eligible = controller.cancelAppointment(id);
+        out.println("Cancelled: " + a);
+        offerFreedSlot(a.getAvailability(), eligible);
+    }
+
+    // 16. Reschedule Appointment
+    private void rescheduleAppointment() {
+        listAppointments();
+        int id = askInt("Appointment id to reschedule");
+        out.println("Find the new time slot:");
+        if (searchAvailability().isEmpty()) {
+            return;
+        }
+        int newSlot = askInt("New availability id");
+        Availability old = controller.getAppointment(id).getAvailability();
+        List<WaitlistEntry> eligible = controller.rescheduleAppointment(id, newSlot);
+        out.println("Rescheduled: " + controller.getAppointment(id));
+        offerFreedSlot(old, eligible);
+    }
+
+    private void offerFreedSlot(Availability freed, List<WaitlistEntry> eligible) {
+        if (freed == null) {
+            return;
+        }
+        if (eligible.isEmpty()) {
+            out.println("No eligible waitlisted patients for the freed slot.");
+            return;
+        }
+        out.println(eligible.size() + " waitlisted patient(s) eligible for the freed slot [" + freed.getId() + "] "
+                + freed.getDate() + " " + freed.getStart() + "-" + freed.getEnd());
+        if (ask("Offer it now? (y/n)").equals("y")) {
+            offerSlot(freed.getId());
+        }
+    }
+
+    // Offer Appointment to Waitlisted Patient SSD
+    private void offerSlot(int availabilityId) {
+        while (true) {
+            List<WaitlistEntry> eligible;
+            try {
+                eligible = controller.viewEligibleWaitlistedPatients(availabilityId);
+            } catch (IllegalStateException e) {
+                out.println(e.getMessage());
+                return;
+            }
+            out.println("Eligible waitlisted patients (by priority):");
+            for (WaitlistEntry e : eligible) {
+                out.println("  " + e);
+            }
+            String id = ask("Entry id to contact (blank to stop)");
+            if (id.isEmpty()) {
+                return;
+            }
+            int entryId = Integer.parseInt(id);
+            Patient p = controller.selectWaitlistEntry(entryId);
+            out.println("Contact " + p.getFullName() + ": " + (p.getPhoneNum() == null ? "no phone on file" : p.getPhoneNum()));
+            String answer = ask("Does the patient accept? (y = accept, n = decline, r = remove from waitlist)");
+            if (answer.equals("y")) {
+                out.println("Booked: " + controller.acceptOffer(entryId));
+                return;
+            } else if (answer.equals("r")) {
+                controller.removeFromWaitlist(entryId);
+                out.println("Removed from the waitlist.");
+            } else {
+                controller.declineOffer(entryId);
+                out.println("Offer declined; the patient stays on the waitlist.");
+            }
+        }
+    }
+
+    // 17. Join Waitlist (<<extend>> of Book Appointment when no slot suits the patient)
+    private void joinWaitlist() {
+        Patient p = findAndSelectPatient();
+        String by = ask("Wait for (1) a professional or (2) a specialty");
+        Integer professionalId = null;
+        String specialty = null;
+        if (by.equals("1")) {
+            listProfessionals();
+            professionalId = askInt("Professional id");
+        } else {
+            specialty = ask("Specialty name");
+        }
+        String priority = ask("Priority (1 = most urgent, blank = 3)");
+        String from = ask("Earliest date YYYY-MM-DD (blank = any)");
+        String to = ask("Latest date YYYY-MM-DD (blank = any)");
+        WaitlistEntry e = controller.joinWaitlist(p.getId(), professionalId, specialty,
+                priority.isEmpty() ? 3 : Integer.parseInt(priority),
+                from.isEmpty() ? null : LocalDate.parse(from), to.isEmpty() ? null : LocalDate.parse(to));
+        out.println("Added to the waitlist: " + e);
+    }
+
+    // 18. Waitlist: view, Change Waitlist Priority, Remove from Waitlist, offer a free slot
+    private void manageWaitlist() {
+        List<WaitlistEntry> all = controller.getWaitlist();
+        if (all.isEmpty()) {
+            out.println("The waitlist is empty");
+        }
+        for (WaitlistEntry e : all) {
+            out.println(e);
+        }
+        String what = ask("(1) change priority  (2) remove an entry  (3) offer a free slot  (blank = back)");
+        if (what.equals("1")) {
+            out.println("Updated: " + controller.changeWaitlistPriority(askInt("Entry id"), askInt("New priority")));
+        } else if (what.equals("2")) {
+            controller.removeFromWaitlist(askInt("Entry id"));
+            out.println("Removed from the waitlist.");
+        } else if (what.equals("3")) {
+            out.println("Find the free slot to offer:");
+            if (searchAvailability().isEmpty()) {
+                return;
+            }
+            offerSlot(askInt("Availability id"));
+        }
+    }
+
+    // 19. Every access to clinical information
+    private void viewAccessLog() {
+        List<AccessLogEntry> log = controller.getAccessLog();
+        if (log.isEmpty()) {
+            out.println("No access to clinical information yet");
+        }
+        for (AccessLogEntry e : log) {
+            out.println(e);
         }
     }
 
