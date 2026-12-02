@@ -159,4 +159,4 @@ All diagrams and documents are in [`artifacts/`](artifacts/):
 - System sequence diagrams, system operations, operation contracts
 - Interaction diagrams and the iCal export sequence diagram
 - System data model
-- [OCL constraints](artifacts/ocl-constraints.md)
+- [OCL constraints](artifacts/object-constraint-language.pdf)
