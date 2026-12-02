@@ -1,0 +1,8 @@
+Patient First Name,Patient Last Name,RAMQ,Phone,Professional First Name,Professional Last Name,Service,Location,Date,Start,End,Referred By,Referral Specialty
+Olivier,Lefebvre,LEFO85031512,514-555-0101,Amelie,Tremblay,General Consultation,Clinique Centre-Ville,2026-12-07,09:00,09:30,,
+Chloe,Martin,MARC92571823,514-555-0102,Marc,Bouchard,Cardiology Consultation,Clinique Centre-Ville,2026-12-08,10:00,10:30,Amelie Tremblay,Cardiology
+Lucas,Pelletier,PELL78110934,438-555-0103,Nadia,Haddad,Dermatology Consultation,Clinique Centre-Ville,2026-12-09,13:00,13:30,Amelie Tremblay,Dermatology
+Emma,Gauthier,GAUE01542245,514-555-0104,Amelie,Tremblay,Minor Procedure,Clinique Centre-Ville,2026-12-10,11:00,11:30,,
+Noah,Bergeron,,514-555-0105,Sophie,Gagnon,Follow-up Visit,Clinique Centre-Ville,2026-12-10,14:00,14:30,,
+Olivier,Lefebvre,LEFO85031512,514-555-0101,David,Roy,General Consultation,Clinique Centre-Ville,2026-12-14,08:00,08:45,,
+Chloe,Martin,MARC92571823,514-555-0102,Amelie,Tremblay,Follow-up Visit,Clinique Centre-Ville,2027-01-11,09:00,09:30,,

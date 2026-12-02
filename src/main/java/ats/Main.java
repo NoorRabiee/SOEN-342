@@ -19,8 +19,10 @@ public class Main {
         try (Database db = new Database(DATABASE_FILE)) {
             Console console = new Console(new SystemController(db), in, out);
             console.printBanner();
-            if (args.length > 0) {
-                console.preload(args[0]);
+            // CSV files given on the command line are imported in order
+            // (availability first, then booked appointments, then the waiting list)
+            for (String csv : args) {
+                console.preload(csv);
             }
             console.run();
         }

@@ -76,7 +76,7 @@ public class Console {
 
     private void importCsv(String path) {
         try {
-            BatchResult r = controller.importAvailability(Paths.get(path));
+            BatchResult r = controller.importCsv(Paths.get(path));
             out.println("Imported " + r.getCreated() + ", skipped " + r.getSkipped());
             for (String m : r.getMessages()) {
                 out.println("  " + m);

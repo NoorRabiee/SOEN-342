@@ -77,7 +77,7 @@ public class AvailabilityCsvImporter {
         return result;
     }
 
-    private static Map<String, Integer> indexColumns(String[] header) {
+    static Map<String, Integer> indexColumns(String[] header) {
         Map<String, Integer> columns = new HashMap<>();
         for (int i = 0; i < header.length; i++) {
             String name = header[i].trim().replace("\uFEFF", "").toLowerCase(Locale.ROOT);
@@ -99,7 +99,7 @@ public class AvailabilityCsvImporter {
     }
 
     /** Parses one comma-separated record, including quoted commas and escaped quotes. */
-    private static String[] parseLine(String line) {
+    static String[] parseLine(String line) {
         java.util.List<String> fields = new java.util.ArrayList<>();
         StringBuilder field = new StringBuilder();
         boolean quoted = false;

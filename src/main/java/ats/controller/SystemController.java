@@ -46,6 +46,8 @@ public class SystemController {
     private final AvailabilityCsvImporter importer = new AvailabilityCsvImporter();
     private final AvailabilityCsvExporter exporter = new AvailabilityCsvExporter();
     private final AppointmentICalExporter icalExporter = new AppointmentICalExporter(new ICal4jGateway());
+    private final BookedAppointmentCsvImporter appointmentImporter = new BookedAppointmentCsvImporter();
+    private final WaitlistCsvImporter waitlistImporter = new WaitlistCsvImporter();
 
     // The staff member using the console (CO1: Appointment linked to the staff who made the request).
     // Loaded from the database, or created on the first run (seedReferenceData).
@@ -1056,6 +1058,129 @@ public class SystemController {
             }
         }
         return services.getAll().get(0);
+    }
+
+    // ===================================================================
+    // Seed data (B6): booked appointments and waitlist CSV imports
+    // ===================================================================
+
+    /** Finds the patient by RAMQ number, or by name (and phone), or registers a new one. */
+    public Patient findOrRegisterPatient(String first, String last, String insuranceNum, String phone) {
+        if (!TextUtil.isBlank(insuranceNum)) {
+            List<Patient> byRamq = patients.search(insuranceNum, null, null, null);
+            if (!byRamq.isEmpty()) {
+                return byRamq.get(0);
+            }
+        }
+        for (Patient p : patients.getAll()) {
+            boolean sameName = TextUtil.normalize(p.getFirstName()).equals(TextUtil.normalize(first))
+                    && TextUtil.normalize(p.getLastName()).equals(TextUtil.normalize(last));
+            boolean samePhone = TextUtil.isBlank(phone) || p.getPhoneNum() == null
+                    || TextUtil.digitsOnly(p.getPhoneNum()).equals(TextUtil.digitsOnly(phone));
+            if (sameName && samePhone && (TextUtil.isBlank(insuranceNum) || p.getInsuranceNum() == null)) {
+                return p;
+            }
+        }
+        return registerPatient(first, last, insuranceNum, null, phone);
+    }
+
+    public HealthcareProfessional findProfessional(String first, String last) {
+        HealthcareProfessional hp = professionals.findByFullName(first, last);
+        if (hp == null) {
+            throw new IllegalArgumentException("Professional not found: " + first + " " + last
+                    + " (import the availability CSV first)");
+        }
+        return hp;
+    }
+
+    /**
+     * Books one appointment from the "Booked Appointments" CSV through the same
+     * operations as the console (CO1, CO4, CO5, CO6). The slot is created if the
+     * professional's schedule does not have it yet. A row whose slot is already
+     * booked is skipped, so importing the same file twice adds nothing.
+     */
+    public Appointment bookFromCsv(Patient patient, HealthcareProfessional hp, String serviceName,
+            String locationName, LocalDate date, LocalTime start, LocalTime end, String referredBy,
+            String referralSpecialty) {
+        MedicalService service = findByName(services.getAll(), serviceName, MedicalService::getName, "Medical service");
+        ClinicLocation location = findByName(locations.getAll(), locationName, ClinicLocation::getName,
+                "Clinic location");
+        Availability slot = null;
+        for (Availability a : hp.getSchedule().getAvailabilities()) {
+            if (a.getDate().equals(date) && a.getStart().equals(start) && a.getEnd().equals(end)) {
+                slot = a;
+            }
+        }
+        if (slot == null) {
+            slot = hp.getSchedule().addAvailability(date, start, end); // fails if it overlaps another slot
+            availabilityMapper.insert(slot);
+        }
+        if (slot.isBooked()) {
+            throw new IllegalStateException("Time slot unavailable (already booked)");
+        }
+        Appointment appt = requestAppointment(patient.getId(), slot.getId(), service.getId(), location.getId());
+        try {
+            if (!TextUtil.isBlank(referralSpecialty)) {
+                HealthcareProfessional referring = findProfessionalByName(referredBy);
+                if (referring == null) {
+                    throw new IllegalArgumentException("Referring professional not found: " + referredBy);
+                }
+                attachReferral(recordReferral(patient.getId(), referring.getId(), referralSpecialty,
+                        "Imported referral", "ROUTINE").getId());
+            }
+            for (Resource r : service.getRequiredResources()) {
+                allocateResource(r.getId());
+            }
+            return confirmAppointment();
+        } catch (RuntimeException e) {
+            cancelCurrentBooking();
+            throw e;
+        }
+    }
+
+    /** One row of the "Waiting List" CSV; an optional referral is recorded with it. */
+    public WaitlistEntry waitlistFromCsv(Patient patient, HealthcareProfessional hp, String specialtyName,
+            int priority, LocalDate startDate, LocalDate endDate, String referredBy, String referralSpecialty) {
+        WaitlistEntry entry = joinWaitlist(patient.getId(), hp == null ? null : hp.getId(), specialtyName,
+                priority, startDate, endDate);
+        if (!TextUtil.isBlank(referralSpecialty)) {
+            HealthcareProfessional referring = findProfessionalByName(referredBy);
+            if (referring == null) {
+                throw new IllegalArgumentException("Referring professional not found: " + referredBy);
+            }
+            recordReferral(patient.getId(), referring.getId(), referralSpecialty, "Imported referral", "ROUTINE");
+        }
+        return entry;
+    }
+
+    private static <T> T findByName(List<T> items, String name, java.util.function.Function<T, String> getName,
+            String what) {
+        for (T item : items) {
+            if (TextUtil.normalize(getName.apply(item)).equals(TextUtil.normalize(name))) {
+                return item;
+            }
+        }
+        throw new IllegalArgumentException(what + " not found: " + name);
+    }
+
+    /**
+     * Imports any of the three sample CSV formats, told apart by their header:
+     * availability (First Name, ..., Date, Start, End), booked appointments
+     * (has a "Service" column) or waiting list (has a "Priority" column).
+     */
+    public BatchResult importCsv(Path file) throws IOException {
+        String header;
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            header = reader.readLine();
+        }
+        String h = header == null ? "" : header.toLowerCase();
+        if (h.contains("service")) {
+            return appointmentImporter.importFrom(file, this);
+        }
+        if (h.contains("priority")) {
+            return waitlistImporter.importFrom(file, this);
+        }
+        return importAvailability(file);
     }
 
     // CSV
