@@ -51,6 +51,10 @@ public class SystemController {
     // Loaded from the database, or created on the first run (seedReferenceData).
     private AdministrativeStaff currentStaff;
 
+    // Who is using the console: null = the administrative staff, otherwise a signed-in professional.
+    // Only a professional may access clinical information ("Access denied - insufficient role").
+    private HealthcareProfessional signedInProfessional;
+
     // Persistence (Data Mapper pattern)
     private final Database db;
     private final MedicalSpecialtyMapper specialtyMapper;
@@ -589,6 +593,471 @@ public class SystemController {
         return icalExporter.export(appts, includePatientNames);
     }
 
+    // ===================================================================
+    // Who is using the console (clinical information is for professionals only)
+    // ===================================================================
+
+    /** A healthcare professional signs in; they can then access clinical information. */
+    public HealthcareProfessional signInProfessional(int professionalId) {
+        HealthcareProfessional hp = professionals.find(professionalId);
+        if (hp == null) {
+            throw new IllegalArgumentException("Professional not found");
+        }
+        if (currentConsultation != null && currentConsultation.getProfessional() != hp) {
+            throw new IllegalStateException("End the consultation in progress first");
+        }
+        signedInProfessional = hp;
+        return hp;
+    }
+
+    /** Back to the administrative staff (the default user). */
+    public void signOut() {
+        if (currentConsultation != null) {
+            throw new IllegalStateException("End the consultation in progress first");
+        }
+        signedInProfessional = null;
+    }
+
+    public HealthcareProfessional getSignedInProfessional() {
+        return signedInProfessional;
+    }
+
+    public String getCurrentUserLabel() {
+        return signedInProfessional != null
+                ? signedInProfessional.getDisplayName() + " (healthcare professional)"
+                : currentStaff.getName() + " (administrative staff)";
+    }
+
+    private HealthcareProfessional requireProfessional() {
+        if (signedInProfessional == null) {
+            throw new IllegalStateException("Access denied - insufficient role");
+        }
+        return signedInProfessional;
+    }
+
+    // ===================================================================
+    // Register Arrival (alternative flow): viewClinicalRecord(patientId)
+    // ===================================================================
+
+    /**
+     * Staff get "Access denied - insufficient role". A professional gets the
+     * patient's clinical record, and the access is logged.
+     */
+    public ClinicalRecord viewClinicalRecord(int patientId) {
+        HealthcareProfessional hp = requireProfessional();
+        Patient patient = patients.find(patientId);
+        if (patient == null) {
+            throw new IllegalArgumentException("No patient found");
+        }
+        logAccess(hp, patient);
+        ClinicalRecord record = clinicalRecords.findByPatient(patient);
+        if (record == null) {
+            throw new IllegalStateException("No clinical record yet for " + patient.getFullName());
+        }
+        return record;
+    }
+
+    private void logAccess(HealthcareProfessional hp, Patient patient) {
+        accessLogMapper.insert(accessLog.log(hp, patient));
+    }
+
+    public List<AccessLogEntry> getAccessLog() {
+        return accessLog.getEntries();
+    }
+
+    // ===================================================================
+    // Conduct Consultation: CO7, CO3, CO8, CO9, endConsultation
+    // ===================================================================
+
+    private Consultation currentConsultation;
+
+    /**
+     * CO7 startConsultation: the appointment must be ARRIVED and belong to the
+     * signed-in professional. Creates the Consultation and logs the access to
+     * the patient's clinical information. A consultation left in progress
+     * (e.g. the app was closed) is resumed.
+     */
+    public Consultation startConsultation(int appointmentId) {
+        HealthcareProfessional hp = requireProfessional();
+        if (currentConsultation != null) {
+            throw new IllegalStateException("End the consultation in progress first");
+        }
+        Appointment appt = appointments.getAppointment(appointmentId);
+        if (appt == null) {
+            throw new IllegalArgumentException("Appointment not found");
+        }
+        if (appt.getProfessional() != hp) {
+            throw new IllegalStateException("Access denied - this appointment is with " + appt.getProfessional());
+        }
+        Consultation c = appt.getConsultation();
+        if (c != null && c.isInProgress()) {
+            currentConsultation = c; // resume
+        } else {
+            c = consultations.add(appt.startConsultation(hp));
+            currentConsultation = c;
+            consultationMapper.insert(c);
+        }
+        logAccess(hp, appt.getPatient());
+        return c;
+    }
+
+    /** The patient's clinical record shown when a consultation starts (null if none yet). */
+    public ClinicalRecord getClinicalRecordOf(Patient patient) {
+        requireProfessional();
+        return clinicalRecords.findByPatient(patient);
+    }
+
+    /**
+     * CO3 recordConsultation: "Incomplete clinical record" when observation,
+     * diagnosis or treatment is missing. Creates the patient's ClinicalRecord
+     * the first time.
+     */
+    public ClinicalRecord recordConsultation(String observation, String diagnosis, String treatmentRec,
+            String followUpReq) {
+        Consultation c = requireConsultation();
+        ClinicalRecord existing = clinicalRecords.findByPatient(c.getPatient());
+        ClinicalRecord record = existing != null ? existing : new ClinicalRecord(c.getPatient());
+        c.record(record, observation, diagnosis, treatmentRec, followUpReq); // validates first
+        if (existing == null) {
+            clinicalRecords.add(record);
+        }
+        db.inTransaction(() -> {
+            if (existing == null) {
+                clinicalRecordMapper.insert(record);
+            }
+            consultationMapper.update(c);
+        });
+        return record;
+    }
+
+    /**
+     * CO8 issueReferral: reqSpecialtyOrProfessional is a professional's name
+     * (e.g. "Marc Bouchard") or a specialty (e.g. "Cardiology"). The referral
+     * is PENDING until the receiving clinic accepts it.
+     */
+    public Referral issueReferral(String reqSpecialtyOrProfessional, String reason, String priority) {
+        Consultation c = requireConsultation();
+        if (TextUtil.isBlank(reqSpecialtyOrProfessional)) {
+            throw new IllegalArgumentException("A requested specialty or professional is required");
+        }
+        HealthcareProfessional requestedProfessional = findProfessionalByName(reqSpecialtyOrProfessional);
+        MedicalSpecialty specialty = requestedProfessional != null ? null
+                : specialties.getOrCreate(reqSpecialtyOrProfessional);
+        Referral r = referrals.add(c.issueReferral(specialty, requestedProfessional, reason, priority));
+        db.inTransaction(() -> {
+            if (specialty != null) {
+                specialtyMapper.insert(specialty);
+            }
+            referralMapper.insert(r);
+        });
+        return r;
+    }
+
+    /** CO9 requestFollowUp: a REQUESTED follow-up appointment linked to the consultation. */
+    public Appointment requestFollowUp(LocalDateTime dateTime, String reason) {
+        Consultation c = requireConsultation();
+        Appointment followUp = appointments.add(c.requestFollowUp(dateTime, reason));
+        appointmentMapper.insert(followUp);
+        return followUp;
+    }
+
+    /** endConsultation: returns the consultation summary. */
+    public Consultation endConsultation() {
+        Consultation c = requireConsultation();
+        c.end();
+        consultationMapper.update(c);
+        currentConsultation = null;
+        return c;
+    }
+
+    public Consultation getCurrentConsultation() {
+        return currentConsultation;
+    }
+
+    private Consultation requireConsultation() {
+        requireProfessional();
+        if (currentConsultation == null) {
+            throw new IllegalStateException("No consultation in progress (call startConsultation first)");
+        }
+        return currentConsultation;
+    }
+
+    private HealthcareProfessional findProfessionalByName(String name) {
+        List<HealthcareProfessional> found = professionals.search(name, null);
+        return found.size() == 1 ? found.get(0) : null;
+    }
+
+    // ===================================================================
+    // Finalize Appointment (CO13)
+    // ===================================================================
+
+    /** CO13: ARRIVED -> COMPLETED with the "additional notes" free text; a Consultation must exist. */
+    public Appointment finalizeAppointment(int appointmentId, String additionalNotes) {
+        Appointment appt = appointments.getAppointment(appointmentId);
+        if (appt == null) {
+            throw new IllegalArgumentException("Appointment not found");
+        }
+        appt.complete(additionalNotes);
+        appointmentMapper.update(appt);
+        return appt;
+    }
+
+    // ===================================================================
+    // Cancel Appointment + Identify Eligible Waitlisted Patients
+    // ===================================================================
+
+    /**
+     * Cancels a REQUESTED or CONFIRMED appointment; its Availability is freed.
+     * Returns the waitlisted patients eligible for the freed slot (by priority).
+     */
+    public List<WaitlistEntry> cancelAppointment(int appointmentId) {
+        Appointment appt = appointments.getAppointment(appointmentId);
+        if (appt == null) {
+            throw new IllegalArgumentException("Appointment not found");
+        }
+        if (appt == currentBooking) {
+            currentBooking = null;
+        }
+        appt.cancel();
+        appointmentMapper.update(appt);
+        return appt.getAvailability() == null ? new ArrayList<>() : waitlist.findEligible(appt.getAvailability());
+    }
+
+    // ===================================================================
+    // Reschedule Appointment
+    // ===================================================================
+
+    /**
+     * Moves the appointment to another free slot: the old slot is freed and the
+     * new one occupied. Returns the waitlisted patients eligible for the freed slot.
+     */
+    public List<WaitlistEntry> rescheduleAppointment(int appointmentId, int newAvailabilityId) {
+        Appointment appt = appointments.getAppointment(appointmentId);
+        if (appt == null) {
+            throw new IllegalArgumentException("Appointment not found");
+        }
+        Availability newSlot = schedules.findAvailability(newAvailabilityId);
+        if (newSlot == null) {
+            throw new IllegalArgumentException("Time slot unavailable");
+        }
+        // OCL: a professional may not be double booked
+        if (appointments.hasOverlap(newSlot.getProfessional(), newSlot.getDate(), newSlot.getStart(),
+                newSlot.getEnd(), appt)) {
+            throw new IllegalStateException("Time slot unavailable");
+        }
+        Availability freed = appt.reschedule(newSlot);
+        appointmentMapper.update(appt);
+        return waitlist.findEligible(freed);
+    }
+
+    // ===================================================================
+    // Waitlist: Join Waitlist, Change Waitlist Priority, Remove from Waitlist
+    // ===================================================================
+
+    /**
+     * Join Waitlist (<<extend>> of Book Appointment): the patient waits for a
+     * professional OR a specialty, optionally within [startDate, endDate].
+     * Priority 1 is the most urgent.
+     */
+    public WaitlistEntry joinWaitlist(int patientId, Integer professionalId, String specialtyName, int priority,
+            LocalDate startDate, LocalDate endDate) {
+        Patient patient = patients.find(patientId);
+        if (patient == null) {
+            throw new IllegalArgumentException("No patient found");
+        }
+        HealthcareProfessional hp = null;
+        if (professionalId != null) {
+            hp = professionals.find(professionalId);
+            if (hp == null) {
+                throw new IllegalArgumentException("Professional or specialty not found");
+            }
+        }
+        MedicalSpecialty specialty = null;
+        if (hp == null && !TextUtil.isBlank(specialtyName)) {
+            specialty = findSpecialty(specialtyName);
+            if (specialty == null) {
+                throw new IllegalArgumentException("Professional or specialty not found");
+            }
+        }
+        WaitlistEntry entry = waitlist.add(new WaitlistEntry(patient, hp, specialty, priority, startDate, endDate));
+        waitlistMapper.insert(entry);
+        return entry;
+    }
+
+    /** Change Waitlist Priority. */
+    public WaitlistEntry changeWaitlistPriority(int entryId, int newPriority) {
+        WaitlistEntry entry = requireEntry(entryId);
+        entry.changePriority(newPriority);
+        waitlistMapper.updatePriority(entry);
+        return entry;
+    }
+
+    /** removeFromWaitlist (<<extend>> Remove Patient from Waitlist). */
+    public void removeFromWaitlist(int entryId) {
+        WaitlistEntry entry = requireEntry(entryId);
+        waitlist.remove(entry);
+        waitlistMapper.delete(entry);
+        if (selectedEntry == entry) {
+            selectedEntry = null;
+        }
+    }
+
+    public List<WaitlistEntry> getWaitlist() {
+        return waitlist.getAll();
+    }
+
+    private WaitlistEntry requireEntry(int entryId) {
+        WaitlistEntry entry = waitlist.find(entryId);
+        if (entry == null) {
+            throw new IllegalArgumentException("Waitlist entry not found");
+        }
+        return entry;
+    }
+
+    private MedicalSpecialty findSpecialty(String name) {
+        for (MedicalSpecialty s : specialties.getAll()) {
+            if (TextUtil.normalize(s.getName()).equals(TextUtil.normalize(name))) {
+                return s;
+            }
+        }
+        for (MedicalSpecialty s : specialties.getAll()) {
+            if (TextUtil.normalize(s.getName()).contains(TextUtil.normalize(name))) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    // ===================================================================
+    // Offer Appointment to Waitlisted Patient
+    // ===================================================================
+
+    private Availability offeredAvailability;
+    private WaitlistEntry selectedEntry;
+    private final Set<WaitlistEntry> declined = new HashSet<>(); // declined the current offer
+
+    /** Eligible waitlisted patients for a free slot, by priority ("No eligible waitlisted patients"). */
+    public List<WaitlistEntry> viewEligibleWaitlistedPatients(int availabilityId) {
+        Availability av = schedules.findAvailability(availabilityId);
+        if (av == null || av.isBooked()) {
+            throw new IllegalStateException("Time slot unavailable");
+        }
+        if (av != offeredAvailability) {
+            offeredAvailability = av;
+            declined.clear();
+        }
+        selectedEntry = null;
+        List<WaitlistEntry> eligible = eligibleForOffer();
+        if (eligible.isEmpty()) {
+            throw new IllegalStateException("No eligible waitlisted patients");
+        }
+        return eligible;
+    }
+
+    /** selectWaitlistEntry: returns the patient so the staff can contact them. */
+    public Patient selectWaitlistEntry(int entryId) {
+        selectedEntry = requireOfferedEntry(entryId);
+        return selectedEntry.getPatient();
+    }
+
+    /**
+     * CO11 acceptOffer: creates a CONFIRMED appointment for the waitlisted
+     * patient in the offered slot and removes the entry from the waitlist.
+     * The service and location are those of the cancelled appointment that held
+     * the slot; required resources are allocated and, if the service requires
+     * one, the patient's ACCEPTED referral is attached.
+     */
+    public Appointment acceptOffer(int entryId) {
+        WaitlistEntry entry = requireOfferedEntry(entryId);
+        Availability av = offeredAvailability;
+        HealthcareProfessional hp = av.getProfessional();
+        if (appointments.hasOverlap(hp, av.getDate(), av.getStart(), av.getEnd())) {
+            throw new IllegalStateException("Time slot unavailable");
+        }
+        Appointment previous = appointments.findLastCancelled(av);
+        MedicalService service = previous != null ? previous.getService() : defaultService();
+        ClinicLocation location = previous != null && hp.practisesAt(previous.getLocation())
+                ? previous.getLocation()
+                : hp.getLocations().iterator().next();
+
+        Appointment appt = new Appointment(entry.getPatient(), av, service, location, currentStaff);
+        try {
+            if (service.requiresReferral()) {
+                appt.attachReferral(findAcceptedReferral(entry.getPatient(), hp));
+            }
+            for (Resource r : service.getRequiredResources()) {
+                appt.allocateResource(r);
+            }
+            appt.confirm();
+        } catch (RuntimeException e) {
+            appt.cancel(); // frees the slot again; nothing was saved
+            throw e;
+        }
+        appointments.add(appt);
+        waitlist.remove(entry);
+        db.inTransaction(() -> {
+            appointmentMapper.insert(appt);
+            waitlistMapper.delete(entry);
+        });
+        offeredAvailability = null;
+        selectedEntry = null;
+        declined.clear();
+        return appt;
+    }
+
+    /** declineOffer: the patient stays on the waitlist but is not offered this slot again. */
+    public void declineOffer(int entryId) {
+        WaitlistEntry entry = requireOfferedEntry(entryId);
+        declined.add(entry);
+        if (selectedEntry == entry) {
+            selectedEntry = null;
+        }
+    }
+
+    public Availability getOfferedAvailability() {
+        return offeredAvailability;
+    }
+
+    private List<WaitlistEntry> eligibleForOffer() {
+        List<WaitlistEntry> eligible = waitlist.findEligible(offeredAvailability);
+        eligible.removeAll(declined);
+        return eligible;
+    }
+
+    private WaitlistEntry requireOfferedEntry(int entryId) {
+        if (offeredAvailability == null) {
+            throw new IllegalStateException("View the eligible waitlisted patients for a slot first");
+        }
+        WaitlistEntry entry = waitlist.find(entryId);
+        if (entry == null || !eligibleForOffer().contains(entry)) {
+            throw new IllegalArgumentException("Waitlist entry #" + entryId + " is not eligible for this slot");
+        }
+        return entry;
+    }
+
+    // An ACCEPTED referral of the patient to this professional or to one of their specialties
+    private Referral findAcceptedReferral(Patient patient, HealthcareProfessional hp) {
+        for (Referral r : referrals.findByPatient(patient)) {
+            if (!r.isAccepted()) {
+                continue;
+            }
+            if (r.getRequestedProfessional() == hp
+                    || (r.getRequestedSpecialty() != null && hp.hasSpecialtyLike(r.getRequestedSpecialty().getName()))) {
+                return r;
+            }
+        }
+        throw new IllegalStateException("Valid referral required for this service");
+    }
+
+    private MedicalService defaultService() {
+        for (MedicalService s : services.getAll()) {
+            if (!s.requiresReferral() && s.getRequiredResources().isEmpty()) {
+                return s;
+            }
+        }
+        return services.getAll().get(0);
+    }
+
     // CSV
 
     public BatchResult importAvailability(Path file) throws IOException {
@@ -633,5 +1102,13 @@ public class SystemController {
 
     public List<Referral> getReferrals() {
         return referrals.getAll();
+    }
+
+    public List<Appointment> getAppointmentsByStatus(AppointmentStatus status) {
+        return appointments.findByStatus(status);
+    }
+
+    public Appointment getAppointment(int appointmentId) {
+        return appointments.getAppointment(appointmentId);
     }
 }
