@@ -160,3 +160,13 @@ All diagrams and documents are in [`artifacts/`](artifacts/):
 - Interaction diagrams and the iCal export sequence diagram
 - System data model
 - [OCL constraints](artifacts/object-constraint-language.pdf)
+
+## Contributions
+
+| Member | Iteration I | Iteration II | Iteration III |
+|--------|-------------|--------------|---------------|
+| Noor Rabie | • GitHub repository setup<br>• System sequence diagrams | • System sequence diagrams<br>• Interaction diagrams<br>• Console proof of concept (menu + diagram operations) | • Maven setup<br>• New domain classes and catalogs<br>• Slot-based Make Availability<br>• Book Appointment and Register Arrival<br>• iCal export (Gateway pattern)<br>• SQLite persistence layer (Data Mapper)<br>• Updated SSDs and interaction diagrams<br>• iCal export sequence diagram<br>• System data model<br>• Date of birth on Register Patient<br>• Console input checks |
+| Ishrak Mellah | • Domain model<br>• Use case diagram | • Updated use case diagram and domain model<br>• Core domain model<br>• Catalog and controller layers | • Updated use case diagram and domain model<br>• OCL constraints<br>• Fixes to the course-format CSV import<br>• Missing system operations and contracts<br>• README update |
+| Yasmine Albouchi | • Scenarios<br>• System operations<br>• Operation contracts | • Class diagram | • Updated class diagram<br>• Updated system operations and operation contracts<br>• Consultation, Clinical Record and Waitlist domain classes and catalogs<br>• Mappers for the remaining tables<br>• Conduct Consultation, Finalize, View Clinical Record<br>• Cancel, Reschedule and Waitlist use cases with their console menus<br>• CSV import of booked appointments and waiting list<br>• README Part B walkthrough |
+
+In Iteration I, Ishrak pushed everyone's files to the repository, so the git history shows them under his name.
