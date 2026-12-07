@@ -9,8 +9,10 @@ import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Scanner;
+import java.util.function.Function;
 
 // Command line menu: reads input, calls the SystemController, prints the result
 public class Console {
@@ -100,8 +102,8 @@ public class Console {
     private void makeAvailability() {
         listProfessionals();
         controller.selectProfessional(askInt("Professional id"));
-        LocalDate from = LocalDate.parse(ask("From (YYYY-MM-DD)"));
-        LocalDate to = LocalDate.parse(ask("To (YYYY-MM-DD)"));
+        LocalDate from = askDate("From (YYYY-MM-DD)");
+        LocalDate to = askDate("To (YYYY-MM-DD)");
         String type = ask("Repeat: daily / weekly / monthly");
         RepetitionPattern pattern;
         if (type.equals("weekly")) {
@@ -111,8 +113,8 @@ public class Console {
         } else {
             pattern = RepetitionPattern.daily();
         }
-        LocalTime start = LocalTime.parse(ask("Start time (HH:MM)"));
-        LocalTime end = LocalTime.parse(ask("End time (HH:MM)"));
+        LocalTime start = askTime("Start time (HH:MM)");
+        LocalTime end = askTime("End time (HH:MM)");
         int slotDuration = askInt("Slot duration (minutes)");
         List<String> preview = controller.defineAvailability(from, to, pattern, start, end, slotDuration);
         out.println("Preview (" + preview.size() + " slots):");
@@ -130,14 +132,14 @@ public class Console {
         List<Availability> slots;
         if (by.equals("2")) {
             String specialty = ask("Specialty name");
-            LocalDate from = LocalDate.parse(ask("From (YYYY-MM-DD)"));
-            LocalDate to = LocalDate.parse(ask("To (YYYY-MM-DD)"));
+            LocalDate from = askDate("From (YYYY-MM-DD)");
+            LocalDate to = askDate("To (YYYY-MM-DD)");
             slots = controller.searchAvailability(specialty, from, to);
         } else {
             listProfessionals();
             int id = askInt("Professional id");
-            LocalDate from = LocalDate.parse(ask("From (YYYY-MM-DD)"));
-            LocalDate to = LocalDate.parse(ask("To (YYYY-MM-DD)"));
+            LocalDate from = askDate("From (YYYY-MM-DD)");
+            LocalDate to = askDate("To (YYYY-MM-DD)");
             slots = controller.searchAvailability(id, from, to);
         }
         if (slots.isEmpty()) {
@@ -154,8 +156,9 @@ public class Console {
         String first = ask("First name");
         String last = ask("Last name");
         String ramq = ask("RAMQ (blank if none)");
+        LocalDate dob = askOptionalDate("Date of birth YYYY-MM-DD (blank if unknown)");
         String phone = ask("Phone (blank if none)");
-        Patient p = controller.registerPatient(first, last, ramq, null, phone);
+        Patient p = controller.registerPatient(first, last, ramq, dob, phone);
         out.println("Added " + p);
     }
 
@@ -201,12 +204,12 @@ public class Console {
                     out.println(r.getId() + ". " + r);
                 }
                 while (true) {
-                    String id = ask("Resource id to allocate (blank when done)");
-                    if (id.isEmpty()) {
+                    Integer id = askOptionalInt("Resource id to allocate (blank when done)");
+                    if (id == null) {
                         break;
                     }
                     try {
-                        out.println("Allocated " + controller.allocateResource(Integer.parseInt(id)));
+                        out.println("Allocated " + controller.allocateResource(id));
                     } catch (Exception e) {
                         out.println("error: " + e.getMessage());
                     }
@@ -222,7 +225,9 @@ public class Console {
     }
 
     private Patient findAndSelectPatient() {
-        List<Patient> patients = controller.searchPatient(ask("RAMQ (blank to skip)"), null,
+        String ramq = ask("RAMQ (blank to skip)");
+        LocalDate dob = askOptionalDate("Date of birth YYYY-MM-DD (blank to skip)");
+        List<Patient> patients = controller.searchPatient(ramq, dob,
                 ask("Phone (blank to skip)"), ask("Name (blank to skip)"));
         for (Patient p : patients) {
             out.println(p.getId() + ". " + p);
@@ -278,8 +283,10 @@ public class Console {
             out.println("Unknown choice");
             return;
         }
-        String text = ask("Start date YYYY-MM-DD (blank = today)");
-        LocalDate startDate = text.isEmpty() ? LocalDate.now() : LocalDate.parse(text);
+        LocalDate startDate = askOptionalDate("Start date YYYY-MM-DD (blank = today)");
+        if (startDate == null) {
+            startDate = LocalDate.now();
+        }
 
         String ics = controller.exportAppointments(professionalId, patientId, referralType, startDate);
         java.nio.file.Path file = Paths.get(fileName);
@@ -304,11 +311,11 @@ public class Console {
     // 11. A professional signs in to access clinical information; blank = back to administrative staff
     private void signInOut() {
         listProfessionals();
-        String id = ask("Professional id to sign in (blank = administrative staff)");
-        if (id.isEmpty()) {
+        Integer id = askOptionalInt("Professional id to sign in (blank = administrative staff)");
+        if (id == null) {
             controller.signOut();
         } else {
-            controller.signInProfessional(Integer.parseInt(id));
+            controller.signInProfessional(id);
         }
         out.println("Signed in as " + controller.getCurrentUserLabel());
     }
@@ -381,7 +388,7 @@ public class Console {
         // <<extend>> Request Follow-Up
         if (!c.getFollowUpReq().isEmpty() && ask("Request the follow-up appointment? (y/n)").equals("y")) {
             try {
-                LocalDateTime when = LocalDateTime.parse(ask("Date and time (YYYY-MM-DD HH:MM)").replace(' ', 'T'));
+                LocalDateTime when = askDateTime("Date and time (YYYY-MM-DD HH:MM)");
                 Appointment f = controller.requestFollowUp(when, ask("Reason"));
                 out.println("Follow-up requested: " + f);
             } catch (Exception e) {
@@ -472,11 +479,10 @@ public class Console {
             for (WaitlistEntry e : eligible) {
                 out.println("  " + e);
             }
-            String id = ask("Entry id to contact (blank to stop)");
-            if (id.isEmpty()) {
+            Integer entryId = askOptionalInt("Entry id to contact (blank to stop)");
+            if (entryId == null) {
                 return;
             }
-            int entryId = Integer.parseInt(id);
             Patient p = controller.selectWaitlistEntry(entryId);
             out.println("Contact " + p.getFullName() + ": " + (p.getPhoneNum() == null ? "no phone on file" : p.getPhoneNum()));
             String answer = ask("Does the patient accept? (y = accept, n = decline, r = remove from waitlist)");
@@ -505,12 +511,11 @@ public class Console {
         } else {
             specialty = ask("Specialty name");
         }
-        String priority = ask("Priority (1 = most urgent, blank = 3)");
-        String from = ask("Earliest date YYYY-MM-DD (blank = any)");
-        String to = ask("Latest date YYYY-MM-DD (blank = any)");
+        Integer priority = askOptionalInt("Priority (1 = most urgent, blank = 3)");
+        LocalDate from = askOptionalDate("Earliest date YYYY-MM-DD (blank = any)");
+        LocalDate to = askOptionalDate("Latest date YYYY-MM-DD (blank = any)");
         WaitlistEntry e = controller.joinWaitlist(p.getId(), professionalId, specialty,
-                priority.isEmpty() ? 3 : Integer.parseInt(priority),
-                from.isEmpty() ? null : LocalDate.parse(from), to.isEmpty() ? null : LocalDate.parse(to));
+                priority == null ? 3 : priority, from, to);
         out.println("Added to the waitlist: " + e);
     }
 
@@ -550,11 +555,57 @@ public class Console {
     }
 
     private String ask(String prompt) {
+        String line = readLine(prompt);
+        return line == null ? "0" : line;
+    }
+
+    // Prints the prompt and reads one line; null when there is no more input
+    private String readLine(String prompt) {
         out.print(prompt + ": ");
-        return in.hasNextLine() ? in.nextLine().trim() : "0";
+        return in.hasNextLine() ? in.nextLine().trim() : null;
+    }
+
+    // Asks again until the text can be converted by the parser; hint tells the user what is expected
+    private <T> T askValid(String prompt, String hint, Function<String, T> parser) {
+        while (true) {
+            String text = readLine(prompt);
+            if (text == null) {
+                throw new IllegalStateException("No more input");
+            }
+            try {
+                return parser.apply(text);
+            } catch (NumberFormatException | DateTimeParseException e) {
+                out.println("Invalid input \"" + text + "\": " + hint);
+            }
+        }
     }
 
     private int askInt(String prompt) {
-        return Integer.parseInt(ask(prompt));
+        return askValid(prompt, "please enter a whole number", Integer::parseInt);
+    }
+
+    // Blank gives null
+    private Integer askOptionalInt(String prompt) {
+        return askValid(prompt, "please enter a whole number or leave it blank",
+                text -> text.isEmpty() ? null : Integer.valueOf(text));
+    }
+
+    private LocalDate askDate(String prompt) {
+        return askValid(prompt, "please use the format YYYY-MM-DD, e.g. 2026-12-06", LocalDate::parse);
+    }
+
+    // Blank gives null
+    private LocalDate askOptionalDate(String prompt) {
+        return askValid(prompt, "please use the format YYYY-MM-DD or leave it blank",
+                text -> text.isEmpty() ? null : LocalDate.parse(text));
+    }
+
+    private LocalTime askTime(String prompt) {
+        return askValid(prompt, "please use the format HH:MM, e.g. 09:30", LocalTime::parse);
+    }
+
+    private LocalDateTime askDateTime(String prompt) {
+        return askValid(prompt, "please use the format YYYY-MM-DD HH:MM, e.g. 2026-12-06 14:00",
+                text -> LocalDateTime.parse(text.replace(' ', 'T')));
     }
 }
