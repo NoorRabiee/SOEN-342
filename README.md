@@ -170,3 +170,6 @@ All diagrams and documents are in [`artifacts/`](artifacts/):
 | Yasmine Albouchi | • Scenarios<br>• System operations<br>• Operation contracts | • Class diagram | • Updated class diagram<br>• Updated system operations and operation contracts<br>• Consultation, Clinical Record and Waitlist domain classes and catalogs<br>• Mappers for the remaining tables<br>• Conduct Consultation, Finalize, View Clinical Record<br>• Cancel, Reschedule and Waitlist use cases with their console menus<br>• CSV import of booked appointments and waiting list<br>• README Part B walkthrough |
 
 In Iteration I, Ishrak pushed everyone's files to the repository, so the git history shows them under her name.
+
+## Demo Video
+https://youtu.be/Of9_a6nyMN0
